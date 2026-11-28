@@ -43,6 +43,8 @@
 //! - `lights=1`: headlights on.
 //! - `glow=1`: the underglow switched on (lit on a car that has one).
 //! - `fly=1`: the free-fly debug camera.
+//! - `air=<m>`: the free-fly camera that many meters above the car, looking down at it
+//!   steeply along its heading: an aerial view of the roads round `pos` (for map audits).
 //! - `still=1`: the simulation does not run, so every frame is the same picture of the
 //!   scene at rest (for screenshot goldens; input is ignored).
 //! - `map=1`: start with the full-screen map open.
@@ -119,6 +121,8 @@ pub struct SceneSetup {
     pub headlights: bool,
     pub underglow: bool,
     pub fly: bool,
+    /// Height of the aerial view above the car, m (`air=`).
+    pub air_m: Option<f32>,
     /// Draw the scene without running the simulation.
     pub still: bool,
     /// Open the full map at the start.
@@ -159,6 +163,7 @@ impl Default for SceneSetup {
             headlights: false,
             underglow: false,
             fly: false,
+            air_m: None,
             still: false,
             map: false,
             ui_scale: None,
@@ -193,9 +198,9 @@ impl SceneSetup {
     }
 
     /// The keys [`SceneSetup::set`] takes.
-    pub const KEYS: [&'static str; 22] = [
+    pub const KEYS: [&'static str; 23] = [
         "seed", "place", "scenario", "car", "paint", "driver", "cam", "t", "pos", "yaw", "lights",
-        "glow", "fly", "still", "map", "ui", "look", "stream", "traffic", "phase", "train",
+        "glow", "fly", "air", "still", "map", "ui", "look", "stream", "traffic", "phase", "train",
         "donut",
     ];
 
@@ -223,6 +228,7 @@ impl SceneSetup {
             headlights: false,
             underglow: false,
             fly: false,
+            air_m: None,
             map: false,
             ..self.clone()
         };
@@ -294,6 +300,13 @@ impl SceneSetup {
             "lights" => self.headlights = parse_switch(value).ok_or_else(bad)?,
             "glow" => self.underglow = parse_switch(value).ok_or_else(bad)?,
             "fly" => self.fly = parse_switch(value).ok_or_else(bad)?,
+            "air" => {
+                let m: f32 = value.parse().map_err(|_| bad())?;
+                if !(m.is_finite() && m > 0.0) {
+                    return Err(bad());
+                }
+                self.air_m = Some(m);
+            }
             "still" => self.still = parse_switch(value).ok_or_else(bad)?,
             "map" => self.map = parse_switch(value).ok_or_else(bad)?,
             "stream" => self.stream = parse_switch(value).ok_or_else(bad)?,
