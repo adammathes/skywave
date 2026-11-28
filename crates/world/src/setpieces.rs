@@ -14,8 +14,6 @@ use crate::math::{V2, V3};
 use crate::mesh::{boxf, face, quad, rect, Frame, Glow, Paint, Pattern, WorldMesh};
 use crate::palette::{mix, shade, Palette, Rgb};
 use crate::props::{Prop, PropKind};
-use crate::signs::letters::{self, LetterStyle};
-use crate::signs::lexicon::Lexicon;
 
 /// A tunnel's inner height over the road, its walls' and roof's thickness, m.
 pub const TUNNEL_H_M: f32 = 6.0;
@@ -65,9 +63,8 @@ pub fn is_set_piece(kind: PropKind) -> bool {
     )
 }
 
-/// Builds set piece prop `p` (see [`is_set_piece`]); signs are lettered from `lex` (none
-/// with an empty lexicon).
-pub fn build(m: &mut WorldMesh, p: &Prop, pal: &Palette, lex: &Lexicon) {
+/// Builds set piece prop `p` (see [`is_set_piece`]).
+pub fn build(m: &mut WorldMesh, p: &Prop, pal: &Palette) {
     let base = p.pos.at(p.y);
     match p.kind {
         PropKind::TunnelPiece {
@@ -88,8 +85,8 @@ pub fn build(m: &mut WorldMesh, p: &Prop, pal: &Palette, lex: &Lexicon) {
         PropKind::StripLine { len_dm } => strip_line(m, base, p.dir, f32::from(len_dm) * 0.1, pal),
         PropKind::GuardRail { len_dm } => guard_rail(m, base, p.dir, f32::from(len_dm) * 0.1, pal),
         PropKind::ChainLink { len_dm } => chain_link(m, base, p.dir, f32::from(len_dm) * 0.1, pal),
-        PropKind::CrewGarage { name_seed } => garage(m, base, p.dir, name_seed, pal, lex),
-        PropKind::TacoStand { name_seed } => taco_stand(m, base, p.dir, name_seed, pal, lex),
+        PropKind::CrewGarage { .. } => garage(m, base, p.dir, pal),
+        PropKind::TacoStand { .. } => taco_stand(m, base, p.dir, pal),
         PropKind::PicnicTable => picnic_table(m, base, p.dir, pal),
         PropKind::CrossingGate { .. } => crossing_gate(m, base, p.dir, pal),
         PropKind::BridgeTower {
@@ -443,8 +440,7 @@ pub fn board_slot(k: usize) -> V3 {
     f.p(x, y, 0.13) - f.p(0.0, 0.0, 0.0)
 }
 
-/// A timing board: two legs, a black panel, the point between the time's digits and the
-/// time's and speed's labels lettered beside their cells.
+/// A timing board: two legs, a black panel and the point between the time's digits.
 fn timing_board(m: &mut WorldMesh, base: V3, facing: V2, pal: &Palette) {
     let f = board_frame(base, facing);
     let leg = Paint::new(pal.metal_light, Pattern::Metal);
@@ -473,13 +469,6 @@ fn timing_board(m: &mut WorldMesh, base: V3, facing: V2, pal: &Palette) {
     let c = f.p(x + DIGIT_STEP_M - 0.02, y + 0.06, 0.125);
     let (u, v) = (f.x * 0.06, f.y * 0.06);
     quad(m, [c - u - v, c + u - v, c + u + v, c - u + v], f.z, ink);
-    let label = Paint::new([220, 220, 220], Pattern::Plain).glowing([200, 200, 200], Glow::Signal);
-    for (text, k) in [(&b"SEC"[..], 3usize), (&b"MPH"[..], 6)] {
-        let (x, y) = slot_xy(k);
-        let mut s = letters::layout(text, LetterStyle::Block);
-        s.place(0.3, x + DIGIT_STEP_M + 0.1, y);
-        letters::flat(m, &f, &s, 0.125, false, label);
-    }
 }
 
 /// Segments of a seven-segment digit, `[x0, y0, x1, y1]` in a cell 0.5 wide and
@@ -591,56 +580,10 @@ fn chain_link(m: &mut WorldMesh, base: V3, along: V2, len: f32, pal: &Palette) {
     rect(m, &f, -half, 0.05, half, h, 0.0, true, fabric);
 }
 
-/// The words of a sign named by `seed` from `lex`: a name, then the first of `trades`
-/// the lexicon lists (picked by the seed); nothing from an empty lexicon.
-fn sign_words(
-    lex: &Lexicon,
-    seed: u64,
-    trades: &[&str],
-    surname: bool,
-) -> Option<(Vec<u8>, Vec<u8>)> {
-    let names: &[alloc::string::String] = if surname { &lex.surnames } else { &lex.given };
-    if names.is_empty() {
-        return None;
-    }
-    let name = &names[(seed % names.len() as u64) as usize];
-    let have: Vec<&&str> = trades
-        .iter()
-        .filter(|t| lex.trades.iter().any(|w| w == *t))
-        .collect();
-    let trade = have.get(((seed >> 20) % have.len().max(1) as u64) as usize)?;
-    Some((name.as_bytes().to_vec(), trade.as_bytes().to_vec()))
-}
-
-/// The trades a crew's garage may letter, as the 2001 lexicon has them.
-const GARAGE_TRADES: [&str; 5] = ["GARAGE", "BODYWORK", "WHEELS", "TINT", "CAR AUDIO"];
-/// A taco stand's.
-const STAND_TRADES: [&str; 2] = ["TACOS", "TAQUERIA"];
-
-/// Letters `text` centered on `x = 0` in the frame's plane at depth `z`, at most `cap`
-/// tall and `max_w` wide, its baseline at `y`.
-#[allow(clippy::too_many_arguments)]
-fn centered(
-    m: &mut WorldMesh,
-    f: &Frame,
-    text: &[u8],
-    cap: f32,
-    max_w: f32,
-    y: f32,
-    z: f32,
-    paint: Paint,
-) {
-    let mut s = letters::layout(text, LetterStyle::Block);
-    let w = s.ink_w().max(1e-3);
-    let size = cap.min(max_w / w);
-    s.place(size, -0.5 * w * size, y);
-    letters::flat(m, f, &s, z, false, paint);
-}
-
 /// A three-bay block garage: stucco walls, the bays open with their roll-up doors drawn
 /// up, a lit interior (pale floor and back wall, fluorescent tubes) and a backlit box sign
-/// over the bays lettered with the crew's shop name. `facing`: out of the bays.
-fn garage(m: &mut WorldMesh, base: V3, facing: V2, seed: u64, pal: &Palette, lex: &Lexicon) {
+/// over the bays. `facing`: out of the bays.
+fn garage(m: &mut WorldMesh, base: V3, facing: V2, pal: &Palette) {
     let f = Frame::upright(base, facing.left());
     let (w, d, h) = GARAGE_M;
     let hw = 0.5 * w;
@@ -772,7 +715,7 @@ fn garage(m: &mut WorldMesh, base: V3, facing: V2, seed: u64, pal: &Palette, lex
             );
         }
     }
-    // The box sign over the bays: a lit panel, dark letters.
+    // The box sign over the bays: a lit panel.
     let sign_rgb: Rgb = [250, 246, 232];
     let panel = Paint::new(sign_rgb, Pattern::Plain).glowing([110, 106, 96], Glow::Neon);
     let (sx, sy0, sy1) = (0.36 * w, h + 0.1, h + 1.7);
@@ -794,17 +737,11 @@ fn garage(m: &mut WorldMesh, base: V3, facing: V2, seed: u64, pal: &Palette, lex
         face::NO_BOTTOM,
         frame,
     );
-    if let Some((name, trade)) = sign_words(lex, seed, &GARAGE_TRADES, true) {
-        let ink = Paint::new([30, 26, 40], Pattern::Plain);
-        centered(m, &f, &name, 0.75, 2.0 * sx - 0.6, sy0 + 0.7, 0.07, ink);
-        let red = Paint::new(pal.neon_red, Pattern::Plain);
-        centered(m, &f, &trade, 0.4, 2.0 * sx - 0.6, sy0 + 0.15, 0.07, red);
-    }
 }
 
 /// A walk-up taco stand: a small stucco box, a serving window under a striped awning, a
-/// lit menu beside it and a lit sign on the roof lettered with its name.
-fn taco_stand(m: &mut WorldMesh, base: V3, facing: V2, seed: u64, pal: &Palette, lex: &Lexicon) {
+/// lit menu beside it and a lit sign on the roof.
+fn taco_stand(m: &mut WorldMesh, base: V3, facing: V2, pal: &Palette) {
     let f = Frame::upright(base, facing.left());
     let (w, d, h) = STAND_M;
     let hw = 0.5 * w;
@@ -891,12 +828,6 @@ fn taco_stand(m: &mut WorldMesh, base: V3, facing: V2, seed: u64, pal: &Palette,
         false,
         panel,
     );
-    if let Some((name, trade)) = sign_words(lex, seed, &STAND_TRADES, false) {
-        let red = Paint::new(pal.neon_red, Pattern::Plain);
-        centered(m, &f, &name, 0.42, w - 0.9, h + 0.65, -0.38, red);
-        let dark = Paint::new([40, 30, 20], Pattern::Plain);
-        centered(m, &f, &trade, 0.3, w - 0.9, h + 0.22, -0.38, dark);
-    }
 }
 
 /// A picnic table with its two benches, along `along`.
@@ -1383,11 +1314,10 @@ mod tests {
     #[test]
     fn every_set_piece_builds_a_well_formed_mesh() {
         let pal = Palette::socal_1985();
-        let lex = Lexicon::default();
         for kind in KINDS {
             assert!(is_set_piece(kind));
             let mut m = WorldMesh::default();
-            build(&mut m, &prop(kind), &pal, &lex);
+            build(&mut m, &prop(kind), &pal);
             assert!(!m.indices.is_empty(), "{kind:?}");
             assert_well_formed(&m, 0.99);
         }

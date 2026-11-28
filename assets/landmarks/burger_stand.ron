@@ -19,7 +19,6 @@ Kit(
         ("glass", (color: Pal(Glass), surface: Glass, glow: Some((Pal(WindowWarm), Window)))),
         ("red", (color: Srgb(0xD22B2B), surface: Paint)),
         ("yellow", (color: Srgb(0xF6C33A), surface: Paint)),
-        ("neon", (color: Srgb(0xFFF2D8), glow: Some((Srgb(0xFFE6B0), Neon)))),
         ("pole", (color: Pal(MetalDark), surface: Metal)),
         ("bun", (color: Srgb(0xD8964A), surface: Paint, glow: Some((Srgb(0x7A4A22), Window)))),
         ("seed", (color: Srgb(0xF6EBCF), surface: Paint)),
@@ -33,7 +32,7 @@ Kit(
     variants: [
         Variant(
             name: "Burger on the roof",
-            about: "A white stand with a red band and a yellow pinstripe, BURGERS in lights on the band, a burger 6 m across on its roof, a pole sign by the street and two palms behind.",
+            about: "A white stand with a red band and a yellow pinstripe, a burger 6 m across on its roof, a pole sign by the street and two palms behind.",
             parts: [
                 // The stand: a white box, the red band round its top with a yellow pinstripe under
                 // it, a glass front between mullions.
@@ -45,7 +44,6 @@ Kit(
                 Strut(a: (-3.5, 0.45, -14.9), b: (-3.5, 2.7, -14.9), w: 0.14, paint: "trim"),
                 Strut(a: (0.0, 0.45, -14.9), b: (0.0, 2.7, -14.9), w: 0.14, paint: "trim"),
                 Strut(a: (3.5, 0.45, -14.9), b: (3.5, 2.7, -14.9), w: 0.14, paint: "trim"),
-                Letters(at: (0.0, 3.7, -14.7), text: "BURGERS", size: 0.8, finish: Neon, paint: "neon"),
                 // The drive-thru window and its red canopy on the right side.
                 Box(lo: (8.0, 1.0, -21.0), hi: (8.12, 2.2, -19.0), paint: "glass"),
                 Box(lo: (8.0, 2.6, -21.6), hi: (9.6, 2.8, -18.4), paint: "red"),
@@ -66,12 +64,10 @@ Kit(
                 Box(lo: (-0.04, 7.95, -17.57), hi: (0.24, 8.05, -17.47), paint: "seed"),
                 Box(lo: (-1.14, 7.75, -17.67), hi: (-0.86, 7.85, -17.57), paint: "seed"),
                 Box(lo: (1.06, 7.55, -17.68), hi: (1.34, 7.65, -17.58), paint: "seed"),
-                // The pole sign by the street, over the lane out: BURGERS and DRIVE THRU, a lamp on top.
+                // The pole sign by the street, over the lane out, a lamp on top.
                 Strut(a: (-14.4, 0.0, -4.0), b: (-14.4, 7.2, -4.0), w: 0.22, paint: "pole"),
                 Box(lo: (-14.9, 5.4, -4.25), hi: (-10.9, 6.8, -3.75), paint: "red"),
                 Box(lo: (-14.9, 4.5, -4.2), hi: (-11.9, 5.3, -3.8), paint: "yellow"),
-                Letters(at: (-12.9, 6.1, -3.72), text: "BURGERS", size: 0.6, finish: Painted, paint: "seed"),
-                Letters(at: (-13.4, 4.9, -3.77), text: "DRIVE THRU", size: 0.32, finish: Painted, paint: "red"),
                 Lamp(at: (-14.4, 7.4, -4.0), color: Srgb(0xFFE2B0), radius: 20.0),
                 // Lamps on the roof's front corners.
                 Lamp(at: (-6.0, 4.8, -15.2), color: Srgb(0xFFE2B0), radius: 10.0),

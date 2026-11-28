@@ -9,7 +9,6 @@ use world::procgen::authored;
 use world::template::RegionTemplate;
 
 const GRAMMAR: &str = include_str!("../../../assets/grammar/socal_basin_2001.ron");
-const LEXICON: &str = include_str!("../../../assets/grammar/lexicon_2001.ron");
 const REGION: &str = include_str!("../../../assets/regions/socal_bowl.ron");
 const TOWN: &str = include_str!("fixtures/freeway_town.ron");
 
@@ -120,8 +119,7 @@ fn the_town_builds_a_valid_deterministic_place() {
     let l = layout();
     let t: RegionTemplate = ron::from_str(REGION).expect("parse template");
     t.validate().expect("validate template");
-    let mut g: world::Grammar = ron::from_str(GRAMMAR).expect("parse grammar");
-    g.lexicon = ron::from_str(LEXICON).expect("parse lexicon");
+    let g: world::Grammar = ron::from_str(GRAMMAR).expect("parse grammar");
     g.validate().expect("validate grammar");
     let p = authored::build_place(Seed(1), &l, &t, &g);
     place::validate::validate(&p).expect("the town validates");

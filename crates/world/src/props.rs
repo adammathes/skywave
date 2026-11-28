@@ -17,10 +17,8 @@ use crate::mesh::{
 };
 use crate::palette::{mix, shade, Palette, Rgb};
 use crate::roads::Network;
-use crate::signs;
-use crate::signs::letters::{Finish, LetterStyle, Strokes};
-use crate::signs::lexicon::{Lexicon, ShopSign};
 use crate::signs::pictogram::{self, Pictogram, Tints};
+use crate::signs::ShopSign;
 use crate::{CURB_M, LOT_Y};
 
 const KEY_STREET: u64 = 0x5354_5245;
@@ -63,7 +61,7 @@ pub enum PropKind {
     Fence {
         len_dm: u16,
     },
-    /// A street-name post: two crossed blades lettered with an invented name.
+    /// A street-name post: two crossed blades.
     StreetSign,
     /// A vertical neon blade sign projecting along `dir` from a wall at `pos`; `palette`
     /// indexes `Palette::neon`.
@@ -124,7 +122,7 @@ pub enum PropKind {
         kit: u8,
         variant: u8,
     },
-    /// The landmark gallery's lettered lot label.
+    /// The landmark gallery's lot label.
     LotLabel {
         letter: u8,
     },
@@ -143,12 +141,10 @@ pub enum PropKind {
     },
     /// A freeway's overhead exit sign: a truss on two posts spanning `width_dm` decimeters
     /// of roadway centered on `pos`, facing traffic that travels along `dir`, its green
-    /// panel over the lanes on the right naming the street with key `street`
-    /// (`signs::street_name_of`). Built from the place's exit ramps ([`exit_signs`]);
-    /// never in a Place.
+    /// panel with an arrow over the lanes on the right. Built from the place's exit ramps
+    /// ([`exit_signs`]); never in a Place.
     ExitSign {
         width_dm: u16,
-        street: u16,
     },
     /// A striped barricade across the end of a dead-end street `width_dm` decimeters wide,
     /// at `pos`, facing traffic coming along `dir` ([`dead_ends`]; never in a Place).
@@ -500,7 +496,7 @@ pub fn build(m: &mut WorldMesh, p: &Prop, pal: &Palette, kit: &PropKit) {
         PropKind::Mailbox => mailbox(m, base, p.dir, pal, &mut rng),
         PropKind::Hedge { len_dm } => hedge(m, base, p.dir, f32::from(len_dm) * 0.1, pal, &mut rng),
         PropKind::Fence { len_dm } => fence(m, base, p.dir, f32::from(len_dm) * 0.1, pal, &mut rng),
-        PropKind::StreetSign => street_sign(m, base, p.dir, pal, p.seed),
+        PropKind::StreetSign => street_sign(m, base, p.dir, pal),
         PropKind::NeonSign { palette } => {
             neon_sign(m, base, p.dir, palette, pal, p.seed, None);
         }
@@ -519,10 +515,10 @@ pub fn build(m: &mut WorldMesh, p: &Prop, pal: &Palette, kit: &PropKit) {
         | PropKind::TacoStand { .. }
         | PropKind::PicnicTable
         | PropKind::CrossingGate { .. }
-        | PropKind::BridgeTower { .. } => crate::setpieces::build(m, p, pal, &Lexicon::default()),
+        | PropKind::BridgeTower { .. } => crate::setpieces::build(m, p, pal),
         // A landmark needs its kit, which only the chunk plan has.
         PropKind::Landmark { .. } => {}
-        PropKind::LotLabel { letter } => crate::landmarks::lot_label(m, base, p.dir, letter, pal),
+        PropKind::LotLabel { .. } => crate::landmarks::lot_label(m, base, p.dir, pal),
         PropKind::Barricade { width_dm } => {
             barricade(m, base, p.dir, f32::from(width_dm) * 0.1, pal)
         }
@@ -539,8 +535,8 @@ pub fn build(m: &mut WorldMesh, p: &Prop, pal: &Palette, kit: &PropKit) {
                 None,
             );
         }
-        PropKind::ExitSign { width_dm, street } => {
-            exit_sign(m, base, p.dir, f32::from(width_dm) * 0.1, street, pal)
+        PropKind::ExitSign { width_dm } => {
+            exit_sign(m, base, p.dir, f32::from(width_dm) * 0.1, pal)
         }
         PropKind::PowerLine { len_dm, rise_dm } => power_line(
             m,
@@ -1313,7 +1309,6 @@ fn stop_sign(m: &mut WorldMesh, base: V3, facing: V2, pal: &Palette) {
 /// Two green street-name blades crossing at height `y` on a pole.
 fn street_blades(m: &mut WorldMesh, f: &Frame, y: f32, pal: &Palette) {
     let green = Paint::new(shade(pal.palm_green, 170), Pattern::Paint);
-    let letters = Paint::new(pal.paint_white, Pattern::Paint);
     boxf(
         m,
         f,
@@ -1330,16 +1325,6 @@ fn street_blades(m: &mut WorldMesh, f: &Frame, y: f32, pal: &Palette) {
         face::ALL & !face::NEG_Y,
         green,
     );
-    // A strip of "lettering" on each face.
-    for z in [0.0125, -0.0125] {
-        let q = [
-            f.p(-0.33, y + 0.06, z),
-            f.p(0.33, y + 0.06, z),
-            f.p(0.33, y + 0.1, z),
-            f.p(-0.33, y + 0.1, z),
-        ];
-        quad(m, q, f.z * z, letters);
-    }
 }
 
 /// A steel trash can.
@@ -1640,29 +1625,6 @@ pub fn from_place(p: &place::Prop, seed: u64) -> Prop {
     }
 }
 
-/// Lettering of `text` in block capitals in the frame's XY plane at depth `z` (facing -Z
-/// if `back`), its left end at `x0`, baseline at `y0`, `px` meters a fifth of the cap
-/// height. Seen from behind, the text still reads left to right.
-#[allow(clippy::too_many_arguments)]
-pub(crate) fn letters(
-    m: &mut WorldMesh,
-    f: &Frame,
-    text: &[u8],
-    x0: f32,
-    y0: f32,
-    px: f32,
-    z: f32,
-    back: bool,
-    paint: Paint,
-) {
-    let mut s = signs::letters::layout(text, signs::letters::LetterStyle::Block);
-    s.place(5.0 * px, x0, y0);
-    if back {
-        s.mirror(x0 + s.ink_w() * 0.5);
-    }
-    signs::letters::flat(m, f, &s, z, back, paint);
-}
-
 /// A eucalyptus: a tall, leaning, pale trunk, a few limbs and a sparse crown of tall
 /// lobes with sky between them.
 fn eucalyptus(m: &mut WorldMesh, base: V3, pal: &Palette, kit: &PropKit, rng: &mut Rng) {
@@ -1783,7 +1745,7 @@ fn billboard(m: &mut WorldMesh, base: V3, facing: V2, pal: &Palette, seed: u32) 
         face::ALL,
         steel,
     );
-    // The ad: a ground, a band and a name.
+    // The ad: a ground and a band.
     let colors = [
         pal.sky_blue,
         pal.salmon,
@@ -1812,17 +1774,6 @@ fn billboard(m: &mut WorldMesh, base: V3, facing: V2, pal: &Palette, seed: u32) 
     };
     let band_paint = Paint::new(band, Pattern::Paint);
     rect(m, &f, -w + 0.3, b0, w - 0.3, b1, 0.01, false, band_paint);
-    let name = signs::business_name(u64::from(seed), 9);
-    let ink = if ground == pal.navy || ground == pal.teal {
-        pal.stucco_white
-    } else {
-        shade(pal.navy, 160)
-    };
-    let px = 0.24;
-    let tw = signs::text_width(&name) as f32 * px;
-    let ty = if low { y0 + 1.7 } else { y0 + 0.8 };
-    let ink = Paint::new(ink, Pattern::Paint);
-    letters(m, &f, &name, -tw * 0.5, ty, px, 0.02, false, ink);
     // Flood lamps on arms over the catwalk, shining up at the face.
     let lens = Paint::new(pal.window_warm, Pattern::Glass).glowing(pal.sodium, Glow::Lamp);
     for x in [-3.4, 0.0, 3.4] {
@@ -1968,9 +1919,8 @@ fn fence(m: &mut WorldMesh, base: V3, along: V2, len: f32, pal: &Palette, rng: &
     rect(m, &f, -half, -0.5, half, h, -0.02, true, boards);
 }
 
-/// A street-name post: two crossed blades whose lettering follows an invented name (a
-/// block per letter: at reading distance a sign's words are shapes).
-fn street_sign(m: &mut WorldMesh, base: V3, dir: V2, pal: &Palette, seed: u32) {
+/// A street-name post: two crossed green blades on the post's cap, one on the other.
+fn street_sign(m: &mut WorldMesh, base: V3, dir: V2, pal: &Palette) {
     let post = Paint::new(pal.metal_light, Pattern::Metal);
     let f = Frame::upright(base, dir);
     boxf(
@@ -1981,7 +1931,6 @@ fn street_sign(m: &mut WorldMesh, base: V3, dir: V2, pal: &Palette, seed: u32) {
         face::NO_BOTTOM,
         post,
     );
-    // The blades sit on the post's cap, one on the other, so nothing crosses their names.
     boxf(
         m,
         &f,
@@ -1991,10 +1940,7 @@ fn street_sign(m: &mut WorldMesh, base: V3, dir: V2, pal: &Palette, seed: u32) {
         post,
     );
     let green = Paint::new(shade(pal.palm_green, 170), Pattern::Paint);
-    let ink = Paint::new(pal.paint_white, Pattern::Paint);
-    // The blade along the post's facing names that street, the other the cross street.
     for (k, y) in [(0u32, 2.7f32), (1, 2.9)] {
-        let name = signs::street_name_of((seed >> (16 * k)) as u16);
         // The second blade turned a quarter.
         let b = if k == 0 {
             f
@@ -2007,27 +1953,20 @@ fn street_sign(m: &mut WorldMesh, base: V3, dir: V2, pal: &Palette, seed: u32) {
         };
         let (lo, hi) = ([-0.5, y, -0.012], [0.5, y + 0.18, 0.012]);
         boxf(m, &b, lo, hi, face::ALL & !face::NEG_Y, green);
-        // White capitals, centered, as large as fit the blade.
-        let em = signs::letters::layout(&name, signs::letters::LetterStyle::Block).ink_w();
-        let cap = (0.88 / em.max(0.1)).min(0.1);
-        let x0 = -0.5 * em * cap;
-        let y0 = y + 0.5 * (0.18 - cap);
-        letters(m, &b, &name, x0, y0, cap / 5.0, 0.0125, false, ink);
-        letters(m, &b, &name, x0, y0, cap / 5.0, -0.0125, true, ink);
     }
 }
 
-/// Builds a blade sign prop `p` lettered as the shop sign `sign` with words from `lex`
-/// (`p` must be a [`PropKind::NeonSign`]).
-pub fn shop_sign(m: &mut WorldMesh, p: &Prop, pal: &Palette, sign: &ShopSign, lex: &Lexicon) {
+/// Builds a sign prop `p` (a [`PropKind::NeonSign`] or a [`PropKind::PoleSign`]) as the
+/// shop sign `sign`.
+pub fn shop_sign(m: &mut WorldMesh, p: &Prop, pal: &Palette, sign: &ShopSign) {
     let base = p.pos.at(p.y);
     match p.kind {
         PropKind::NeonSign { palette } => {
-            neon_sign(m, base, p.dir, palette, pal, p.seed, Some((sign, lex)));
+            neon_sign(m, base, p.dir, palette, pal, p.seed, Some(sign));
         }
         PropKind::PoleSign { height_dm, look } => {
             let h = f32::from(height_dm) * 0.1;
-            pole_sign(m, base, p.dir, h, look, pal, p.seed, Some((sign, lex)));
+            pole_sign(m, base, p.dir, h, look, pal, p.seed, Some(sign));
         }
         _ => {}
     }
@@ -2035,16 +1974,35 @@ pub fn shop_sign(m: &mut WorldMesh, p: &Prop, pal: &Palette, sign: &ShopSign, le
 
 /// Most triangles a blade sign spends (`docs/RENDERING.md`, "Mesh and instance budgets").
 pub const BLADE_TRIANGLES: usize = 360;
-/// Cap height of a blade sign's stacked letters when they fit, m; the stroke is a fifth of it.
-const BLADE_CAP: f32 = 0.6;
 
-/// A vertical blade sign on brackets out from a wall, lettered on both faces. The word
-/// comes first: stacked capitals up to [`BLADE_CAP`] tall (or, in script, reading upward),
-/// bold enough to read from the street. The shop's pictogram goes above it when the word
-/// leaves room and triangles for it. A neon sign is a dark box framed in a neon tube with
-/// neon letters, the pictogram outlined in the frame's color; a backlit one
-/// ([`ShopSign::lit_box`]) a lit panel with dark letters. Without a sign (a prop built on its
-/// own) only the frame and a pictogram. True when a word was lettered.
+/// The colors of a sign's pictogram, picked by `seed`.
+fn sign_tints(pal: &Palette, seed: u32) -> Tints {
+    let h = mix64(u64::from(seed) ^ 0x5449_4E54);
+    let colors = [
+        pal.salmon,
+        pal.mint,
+        pal.sky_blue,
+        pal.paint_yellow,
+        pal.peach,
+        pal.pastel_pink,
+        pal.stucco_white,
+        pal.lavender,
+    ];
+    let body = colors[(h % colors.len() as u64) as usize];
+    let accent = colors[((h >> 8) % colors.len() as u64) as usize];
+    let accent = if accent == body { pal.teal } else { accent };
+    Tints {
+        body: Paint::new(body, Pattern::Paint),
+        accent: Paint::new(accent, Pattern::Paint),
+        dark: Paint::new(shade(pal.navy, 90), Pattern::Paint),
+        light: Paint::new(pal.stucco_white, Pattern::Paint),
+    }
+}
+
+/// A vertical blade sign on brackets out from a wall, its shop's pictogram on both faces.
+/// A neon sign is a dark box framed in a neon tube, the pictogram outlined in the frame's
+/// color; a backlit one ([`ShopSign::lit_box`]) a lit panel. Without a sign (a prop built
+/// on its own) a neon frame and a pictogram picked by the seed.
 fn neon_sign(
     m: &mut WorldMesh,
     base: V3,
@@ -2052,12 +2010,10 @@ fn neon_sign(
     palette: u8,
     pal: &Palette,
     seed: u32,
-    sign: Option<(&ShopSign, &Lexicon)>,
-) -> bool {
+    sign: Option<&ShopSign>,
+) {
     let start = m.triangle_count();
     let neons = pal.neon();
-    let c = neons[usize::from(palette) % neons.len()];
-    let tube = Paint::new(c, Pattern::Plain).glowing(c, Glow::Neon);
     let other = neons[(usize::from(palette) + 2) % neons.len()];
     let border = Paint::new(other, Pattern::Plain).glowing(other, Glow::Neon);
     let dark = Paint::new(shade(pal.navy, 150), Pattern::Metal);
@@ -2078,8 +2034,9 @@ fn neon_sign(
         );
     }
     boxf(m, &f, [x0, y0, -t], [x1, y1, t], face::ALL, dark);
-    let lit_box = sign.is_some_and(|(s, _)| s.lit_box);
-    let ink = if lit_box {
+    let lit_box = sign.is_some_and(|s| s.lit_box);
+    if lit_box {
+        let c = neons[usize::from(palette) % neons.len()];
         let glow = shade(mix(c, [255, 244, 214], 190), 140);
         let panel = Paint::new(glow, Pattern::Plain).glowing(glow, Glow::Neon);
         for back in [false, true] {
@@ -2096,7 +2053,6 @@ fn neon_sign(
                 panel,
             );
         }
-        Paint::new(shade(pal.navy, 110), Pattern::Plain)
     } else {
         // The frame tube.
         for back in [false, true] {
@@ -2107,178 +2063,40 @@ fn neon_sign(
             rect(m, &f, a, y0 + 0.07, a + d, y1 - 0.07, z, back, border);
             rect(m, &f, b - d, y0 + 0.07, b, y1 - 0.07, z, back, border);
         }
-        tube
-    };
-    // Inside the frame.
-    let (bottom, top, width) = (y0 + 0.2, y1 - 0.2, x1 - x0 - 0.3);
-    let finish = if lit_box {
-        Finish::Backlit
-    } else {
-        Finish::Neon
-    };
-    // The word, with the triangles of what is already built.
-    let mut word = None;
-    if let Some((s, lex)) = sign {
-        let left = BLADE_TRIANGLES.saturating_sub(m.triangle_count() - start);
-        let mut words: Vec<Strokes> = Vec::with_capacity(3);
-        if s.style == LetterStyle::Script {
-            words.push(sideways_word(&s.text(lex), s.style, cx, bottom, top, width));
-        }
-        // Then the trade, then both in block capitals (the fewest strokes).
-        let trade = lex.trades[usize::from(s.trade)].as_bytes();
-        for style in [s.style, LetterStyle::Block] {
-            words.push(stacked_word(&s.word(lex), style, cx, bottom, top, width));
-            words.push(stacked_word(trade, style, cx, bottom, top, width));
-        }
-        word = words.into_iter().find(|w| 4 * w.segments() <= left);
     }
-    // The pictogram above the word, in the room it leaves.
-    let used_top = word.as_ref().map_or(bottom, |w| w.bounds[3]);
-    let room = top - used_top - 0.12;
     let picture = match sign {
-        Some((s, _)) => s.pictogram.filter(|_| room >= 0.4),
+        Some(s) => s.pictogram,
         None => Some(Pictogram::ALL[(mix64(u64::from(seed) ^ 0x5049_4354) % 32) as usize]),
     };
-    let mut word_top = top;
-    if let Some(pic) = picture {
-        let size = room.clamp(0.4, 0.9);
-        let pic_y = top - size * 0.5;
-        let parts = pictogram::parts(pic);
-        let slab: usize = parts
-            .iter()
-            .map(|q| 2 * (q.poly.len() - 2) + if q.solid { 2 * q.poly.len() } else { 0 })
-            .sum();
-        let outline = if lit_box {
-            0
-        } else {
-            4 * pictogram::outline_len(&parts)
-        };
-        let words = word.as_ref().map_or(0, |w| 4 * w.segments());
-        let spent = m.triangle_count() - start + words;
-        if spent + slab <= BLADE_TRIANGLES {
-            let h = mix64(u64::from(seed) ^ 0x5449_4E54);
-            let colors = [
-                pal.salmon,
-                pal.mint,
-                pal.sky_blue,
-                pal.paint_yellow,
-                pal.peach,
-                pal.pastel_pink,
-                pal.stucco_white,
-                pal.lavender,
-            ];
-            let body = colors[(h % colors.len() as u64) as usize];
-            let accent = colors[((h >> 8) % colors.len() as u64) as usize];
-            let accent = if accent == body { pal.teal } else { accent };
-            let tints = Tints {
-                body: Paint::new(body, Pattern::Paint),
-                accent: Paint::new(accent, Pattern::Paint),
-                dark: Paint::new(shade(pal.navy, 90), Pattern::Paint),
-                light: Paint::new(pal.stucco_white, Pattern::Paint),
-            };
-            let (za, zb) = (-t - 0.04, t + 0.04);
-            pictogram::extrude(m, &f, &parts, cx, pic_y, size, za, zb, true, &tints);
-            word_top = pic_y - size * 0.5 - 0.1;
-            if outline > 0 && spent + slab + outline <= BLADE_TRIANGLES {
-                for back in [false, true] {
-                    let z = if back { za - 0.016 } else { zb + 0.016 };
-                    pictogram::neon_outline(m, &f, &parts, cx, pic_y, size, z, back, 0.035, border);
-                }
-            }
-        }
-    }
-    // The word centered in what the pictogram leaves.
-    if let Some(w) = &mut word {
-        let dy = (bottom + word_top - w.bounds[1] - w.bounds[3]) * 0.5;
-        w.transform([1.0, 0.0, 0.0, 1.0, 0.0, dy], 1.0);
-    }
-    let lettered = word.is_some();
-    if let Some(st) = word {
-        for back in [false, true] {
-            let mut q = st.clone();
-            if back {
-                q.mirror(cx);
-            }
-            let z = if back { -t } else { t };
-            signs::letters::build(m, &f, &q, finish, z, back, ink, ink, 0.0);
-        }
-    }
-    lettered
-}
-
-/// `text` as bold letters stacked down a blade from `bottom`, centered on `cx`, at most
-/// [`BLADE_CAP`] tall and `width` across, shrunk to fit below `top`.
-fn stacked_word(
-    text: &[u8],
-    style: LetterStyle,
-    cx: f32,
-    bottom: f32,
-    top: f32,
-    width: f32,
-) -> Strokes {
-    let style = if style == LetterStyle::Script {
-        LetterStyle::Block
-    } else {
-        style
+    let Some(pic) = picture else {
+        return;
     };
-    let slots: f32 = text
+    // As wide as the frame takes, in its middle.
+    let size = x1 - x0 - 0.3;
+    let pic_y = (y0 + y1) * 0.5;
+    let parts = pictogram::parts(pic);
+    let slab: usize = parts
         .iter()
-        .map(|&ch| if ch == b' ' { 0.5 } else { 1.0 })
+        .map(|q| 2 * (q.poly.len() - 2) + if q.solid { 2 * q.poly.len() } else { 0 })
         .sum();
-    let pitch = ((top - bottom) / slots.max(1.0)).min(BLADE_CAP * 1.2);
-    let mut out = Strokes::default();
-    let mut y = bottom + pitch * slots;
-    for &ch in text {
-        if ch == b' ' {
-            y -= pitch * 0.5;
-            continue;
-        }
-        let mut g = signs::letters::layout(&[ch], style);
-        let cap = (pitch / 1.2).min(width / g.ink_w().max(1e-3));
-        g.place(
-            cap,
-            cx - g.ink_w() * cap * 0.5,
-            y - pitch + (pitch - cap) * 0.5,
-        );
-        y -= pitch;
-        for line in g.lines() {
-            out.starts.push(out.points.len() as u32);
-            out.points.extend_from_slice(line);
-        }
-        out.width = BLADE_CAP.min(cap) * 0.2;
+    let outline = if lit_box {
+        0
+    } else {
+        4 * pictogram::outline_len(&parts)
+    };
+    let spent = m.triangle_count() - start;
+    if spent + slab > BLADE_TRIANGLES {
+        return;
     }
-    out.bounds = [
-        cx - width * 0.5,
-        bottom,
-        cx + width * 0.5,
-        bottom + pitch * slots,
-    ];
-    out
-}
-
-/// `text` on its side reading upward along a blade, centered on `cx` in `bottom..top`, its
-/// letters at most `width` tall, the tube bold.
-fn sideways_word(
-    text: &[u8],
-    style: LetterStyle,
-    cx: f32,
-    bottom: f32,
-    top: f32,
-    width: f32,
-) -> Strokes {
-    let mut s = signs::letters::layout(text, style);
-    let k = ((top - bottom) / s.ink_w().max(1e-3))
-        .min(width / s.ink_h().max(1e-3))
-        .min(1.0);
-    let [bx0, by0, bx1, by1] = s.bounds;
-    let (mx, my) = ((bx0 + bx1) * 0.5, (by0 + by1) * 0.5);
-    let len = (bx1 - bx0) * k;
-    // From the foot of the frame up, turned a quarter counter-clockwise: the tops of the
-    // letters toward the wall.
-    let yc = bottom + len * 0.5;
-    s.transform([0.0, -k, k, 0.0, cx + k * my, yc - k * mx], k);
-    s.width = (k * 0.11).max(s.width);
-    s
+    let (za, zb) = (-t - 0.04, t + 0.04);
+    let tints = sign_tints(pal, seed);
+    pictogram::extrude(m, &f, &parts, cx, pic_y, size, za, zb, true, &tints);
+    if outline > 0 && spent + slab + outline <= BLADE_TRIANGLES {
+        for back in [false, true] {
+            let z = if back { za - 0.016 } else { zb + 0.016 };
+            pictogram::neon_outline(m, &f, &parts, cx, pic_y, size, z, back, 0.035, border);
+        }
+    }
 }
 
 /// Height range of a neon blade sign's box above its base, m.
@@ -3723,9 +3541,9 @@ pub fn exit_signs(place: &Place) -> Vec<Prop> {
         if leave.dot(t.right()) < 0.05 {
             continue;
         }
-        // The street it leads to: the first road past the ramps that is not one.
+        // It leads to a street: a road past the ramps that is not one.
         let ramp = |e: &place::Edge| e.oneway && e.class == r.class;
-        let (mut end, mut prev, mut street) = (r.b, ri, None);
+        let (mut end, mut prev, mut street) = (r.b, ri, false);
         for _ in 0..4 {
             let at_end: Vec<(usize, &place::Edge)> = roads
                 .edges
@@ -3735,8 +3553,8 @@ pub fn exit_signs(place: &Place) -> Vec<Prop> {
                     k != prev && (e.a == end || e.b == end) && e.class != RoadClass::Highway
                 })
                 .collect();
-            if let Some(&(k, _)) = at_end.iter().find(|(_, e)| !ramp(e)) {
-                street = Some(k);
+            if at_end.iter().any(|(_, e)| !ramp(e)) {
+                street = true;
                 break;
             }
             let Some(&(k, e)) = at_end.first() else {
@@ -3744,9 +3562,9 @@ pub fn exit_signs(place: &Place) -> Vec<Prop> {
             };
             (end, prev) = (if e.a == end { e.b } else { e.a }, k);
         }
-        let Some(street) = street else {
+        if !street {
             continue;
-        };
+        }
         // Back along the freeway, snapped to its centerline, where it still runs in line
         // (nearer the ramp where the freeway bends), and clear of the tunnel.
         let Some((q, y, along, width)) = EXIT_SIGN_M.iter().find_map(|&back| {
@@ -3766,7 +3584,6 @@ pub fn exit_signs(place: &Place) -> Vec<Prop> {
             dir,
             kind: PropKind::ExitSign {
                 width_dm: (width * 10.0) as u16,
-                street: signs::street_key(place, street),
             },
             seed: 0,
         });
@@ -3803,8 +3620,8 @@ fn freeway_at(place: &Place, p: V2) -> Option<(f32, V2, f32, V2, f32)> {
 
 /// An exit sign over a freeway `width` m wide at `base`, traffic coming along `dir`: two
 /// galvanized posts off the shoulders, a box truss across, and on its face over the right
-/// lanes a green panel with a white border, the street's name and EXIT under it.
-fn exit_sign(m: &mut WorldMesh, base: V3, dir: V2, width: f32, street: u16, pal: &Palette) {
+/// lanes a green panel with a white border and a white arrow pointing up and right.
+fn exit_sign(m: &mut WorldMesh, base: V3, dir: V2, width: f32, pal: &Palette) {
     // Local x across the road to the right of traffic, z toward the traffic.
     let f = Frame::upright(base, dir.right());
     let steel = Paint::new(shade(pal.metal_light, 230), Pattern::Metal);
@@ -3858,11 +3675,7 @@ fn exit_sign(m: &mut WorldMesh, base: V3, dir: V2, width: f32, street: u16, pal:
     // The panel over the lanes on the right.
     let green = Paint::new(srgb_green(pal), Pattern::Paint);
     let white = Paint::new(pal.paint_white, Pattern::Paint);
-    let name = signs::street_name_of(street);
-    let em = signs::letters::layout(&name, signs::letters::LetterStyle::Block).ink_w();
-    let cap = (width * 0.5 - 1.6).min(em * 0.75).max(1.0) / em.max(0.1);
-    let cap = cap.min(0.75);
-    let pw = (em * cap + 1.2).max(5.0);
+    let pw = 5.0;
     let cx = width * 0.25;
     let (x0, x1, y0, y1) = (cx - pw * 0.5, cx + pw * 0.5, 5.6, 8.4);
     boxf(m, &f, [x0, y0, 0.12], [x1, y1, 0.22], face::ALL, green);
@@ -3874,29 +3687,17 @@ fn exit_sign(m: &mut WorldMesh, base: V3, dir: V2, width: f32, street: u16, pal:
     ] {
         rect(m, &f, a[0], a[1], b[0], b[1], 0.225, false, white);
     }
-    letters(
+    // The arrow: a shaft up from the panel's foot and a head leaning toward the ramp.
+    let (ax, ay) = (cx + 0.6, 7.0);
+    rect(m, &f, ax - 0.14, 6.0, ax + 0.14, ay, 0.225, false, white);
+    let (s45, c45) = sin_cos(-0.25 * core::f32::consts::PI);
+    let tip = |dx: f32, dy: f32| f.p(ax + dx * c45 - dy * s45, ay + dx * s45 + dy * c45, 0.225);
+    tri(
         m,
-        &f,
-        &name,
-        cx - 0.5 * em * cap,
-        7.3,
-        cap / 5.0,
-        0.225,
-        false,
-        white,
-    );
-    let exit = b"EXIT";
-    let ew = signs::letters::layout(exit, signs::letters::LetterStyle::Block).ink_w();
-    let ecap = 0.5;
-    letters(
-        m,
-        &f,
-        exit,
-        cx - 0.5 * ew * ecap,
-        6.35,
-        ecap / 5.0,
-        0.225,
-        false,
+        tip(-0.55, 0.0),
+        tip(0.55, 0.0),
+        tip(0.0, 0.75),
+        f.z,
         white,
     );
 }
@@ -4238,48 +4039,10 @@ fn slab(m: &mut WorldMesh, f: &Frame, poly: &[[f32; 2]], z0: f32, z1: f32, paint
     }
 }
 
-/// The shop's name lettered across `x0..x1` and `y0..y1` of both faces (at `±z`) of a
-/// head in frame `f`: its full text if that fits big enough, else its main word, else
-/// its trade; nothing if none does in `budget` triangles.
-#[allow(clippy::too_many_arguments)]
-fn head_word(
-    m: &mut WorldMesh,
-    f: &Frame,
-    (s, lex): (&ShopSign, &Lexicon),
-    x0: f32,
-    x1: f32,
-    y0: f32,
-    y1: f32,
-    z: f32,
-    ink: Paint,
-    budget: usize,
-) {
-    let style = s.style;
-    let trade = lex.trades[usize::from(s.trade)].as_bytes().to_vec();
-    for text in [s.text(lex), s.word(lex), trade] {
-        let mut w = signs::letters::layout(&text, style);
-        let cap = ((y1 - y0) * 0.8).min((x1 - x0) / w.ink_w().max(1e-3));
-        if cap < 0.45 || 8 * w.segments() > budget {
-            continue;
-        }
-        let cx = (x0 + x1) * 0.5;
-        w.place(cap, cx - w.ink_w() * cap * 0.5, (y0 + y1) * 0.5 - cap * 0.5);
-        for back in [false, true] {
-            let mut q = w.clone();
-            if back {
-                q.mirror(cx);
-            }
-            let zz = if back { -z } else { z };
-            signs::letters::build(m, f, &q, Finish::Backlit, zz, back, ink, ink, 0.0);
-        }
-        return;
-    }
-}
-
 /// A pole sign `h` m tall at `base`, its head across `out` (from the street toward the
 /// shop) so its faces look up and down the street. Four heads by `look`: a lit box on one
 /// pole, a disc, a strip mall's pylon (the center's name over its tenants' panels on two
-/// legs) and a tilted slab. The face is lit at night; lettered with the shop's name when
+/// legs) and a tilted slab. The face is lit at night and carries the shop's pictogram when
 /// it has one.
 #[allow(clippy::too_many_arguments)]
 fn pole_sign(
@@ -4290,9 +4053,8 @@ fn pole_sign(
     look: u8,
     pal: &Palette,
     seed: u32,
-    sign: Option<(&ShopSign, &Lexicon)>,
+    sign: Option<&ShopSign>,
 ) {
-    let start = m.triangle_count();
     let f = Frame::upright(base, out);
     let colors = [
         pal.salmon,
@@ -4311,12 +4073,15 @@ fn pole_sign(
     let body = Paint::new(body_c, Pattern::Paint);
     let lit_c = mix(body_c, [255, 246, 222], 80);
     let lit = Paint::new(lit_c, Pattern::Plain).glowing(shade(lit_c, 50), Glow::Neon);
-    let ink = Paint::new(shade(mix(body_c, pal.navy, 170), 110), Pattern::Plain);
     let steel = Paint::new(shade(pal.metal_light, 200), Pattern::Metal);
-    let word = |m: &mut WorldMesh, x0: f32, x1: f32, y0: f32, y1: f32, z: f32| {
-        if let Some(s) = sign {
-            let left = POLE_SIGN_TRIANGLES.saturating_sub(m.triangle_count() - start);
-            head_word(m, &f, s, x0, x1, y0, y1, z, ink, left);
+    // The shop's pictogram centered on both faces of `x0..x1` × `y0..y1`, `z` out.
+    let picture = |m: &mut WorldMesh, x0: f32, x1: f32, y0: f32, y1: f32, z: f32| {
+        if let Some(pic) = sign.and_then(|s| s.pictogram) {
+            let parts = pictogram::parts(pic);
+            let size = (x1 - x0).min(y1 - y0);
+            let (cx, cy) = ((x0 + x1) * 0.5, (y0 + y1) * 0.5);
+            let tints = sign_tints(pal, seed);
+            pictogram::extrude(m, &f, &parts, cx, cy, size, -z, z, true, &tints);
         }
     };
     let pole = |m: &mut WorldMesh, x: f32, top: f32, r: f32| {
@@ -4350,7 +4115,7 @@ fn pole_sign(
                     lit,
                 );
             }
-            word(m, -w + 0.4, w - 0.4, h - hh + 0.35, h - 0.35, t + 0.02);
+            picture(m, -w + 0.4, w - 0.4, h - hh + 0.35, h - 0.35, t + 0.02);
         }
         // A disc: a colored ring round a lit face.
         1 => {
@@ -4367,7 +4132,7 @@ fn pole_sign(
             };
             slab(m, &f, &ring(r), -t, t, body);
             slab(m, &f, &ring(r - 0.3), -t - 0.02, t + 0.02, lit);
-            word(m, -r + 0.5, r - 0.5, cy - 0.7, cy + 0.7, t + 0.04);
+            picture(m, -1.1, 1.1, cy - 1.1, cy + 1.1, t + 0.04);
         }
         // A strip mall's pylon: the center's name over its tenants' panels, on two legs.
         2 => {
@@ -4381,7 +4146,7 @@ fn pole_sign(
                 let z = if back { -t - 0.01 } else { t + 0.01 };
                 rect(m, &f, -w + 0.15, head, w - 0.15, h - 0.15, z, back, lit);
             }
-            word(m, -w + 0.25, w - 0.25, head + 0.2, h - 0.35, t + 0.02);
+            picture(m, -w + 0.25, w - 0.25, head + 0.2, h - 0.35, t + 0.02);
             // The tenants: lit panels in turn of two colors.
             let other = colors[((hs >> 8) % colors.len() as u64) as usize];
             let mut y = head - 0.25;
@@ -4418,7 +4183,7 @@ fn pole_sign(
                 let z = if back { -t - 0.02 } else { t + 0.02 };
                 rect(m, &f, -2.0, y0, 2.0, y1, z, back, lit);
             }
-            word(m, -1.8, 1.8, y0 + 0.15, y1 - 0.15, t + 0.03);
+            picture(m, -1.8, 1.8, y0 + 0.15, y1 - 0.15, t + 0.03);
         }
     }
 }
@@ -4496,32 +4261,23 @@ mod tests {
         }
     }
 
-    /// Every pole sign head builds within its budget, lettered or not, and most of them
-    /// carry the shop's name.
+    /// Every pole sign head builds within its budget, pictured or not, and most of them
+    /// carry the shop's pictogram.
     #[test]
     fn pole_signs_keep_their_budget() {
         let g = crate::grammar::coast_80s();
         let pal = Palette::socal_1985();
-        let mut lettered = 0;
+        let mut pictured = 0;
         let n = 400u64;
         for h in 0..n {
-            let s = ShopSign::draw(&g.signs, &g.lexicon, g.era, mix64(h));
+            let s = ShopSign::draw(&g.signs, mix64(h));
             let look = (h % u64::from(POLE_SIGN_LOOKS)) as u8;
             let base = V3::new(3.0, 1.0, 4.0);
             let dir = V2::new(0.6, 0.8);
             let mut bare = WorldMesh::default();
             pole_sign(&mut bare, base, dir, 10.0, look, &pal, h as u32, None);
             let mut m = WorldMesh::default();
-            pole_sign(
-                &mut m,
-                base,
-                dir,
-                10.0,
-                look,
-                &pal,
-                h as u32,
-                Some((&s, &g.lexicon)),
-            );
+            pole_sign(&mut m, base, dir, 10.0, look, &pal, h as u32, Some(&s));
             assert!(bare.triangle_count() > 20, "look {look}");
             assert!(
                 m.triangle_count() <= POLE_SIGN_TRIANGLES,
@@ -4529,43 +4285,34 @@ mod tests {
                 m.triangle_count()
             );
             if m.triangle_count() > bare.triangle_count() {
-                lettered += 1;
+                pictured += 1;
             }
         }
-        assert!(lettered * 10 > n * 8, "{lettered} of {n} lettered");
+        assert!(pictured * 10 > n * 8, "{pictured} of {n} pictured");
     }
 
-    /// Every shop sign the coast grammar draws keeps to the sign budget, letters its words
-    /// when the triangles allow, and glows only where it is neon.
+    /// Every shop sign the coast grammar draws keeps to the sign budget, shows its
+    /// pictogram, and glows.
     #[test]
     fn shop_signs_keep_the_sign_budget() {
         let g = crate::grammar::coast_80s();
         let pal = Palette::socal_1985();
-        let mut worded = 0;
         let n = 3000u64;
         for h in 0..n {
-            let s = ShopSign::draw(&g.signs, &g.lexicon, g.era, mix64(h));
-            let p = Prop {
-                pos: V2::new(3.0, 4.0),
-                y: CURB_M,
-                dir: V2::new(0.6, 0.8),
-                kind: PropKind::NeonSign {
-                    palette: (h % 5) as u8,
-                },
-                seed: h as u32,
+            let s = ShopSign::draw(&g.signs, mix64(h));
+            let base = V3::new(3.0, CURB_M, 4.0);
+            let dir = V2::new(0.6, 0.8);
+            let mut bare = WorldMesh::default();
+            let plain = ShopSign {
+                pictogram: None,
+                ..s
             };
+            neon_sign(&mut bare, base, dir, 1, &pal, h as u32, Some(&plain));
             let mut m = WorldMesh::default();
-            let base = p.pos.at(p.y);
-            let lettered = neon_sign(&mut m, base, p.dir, 1, &pal, p.seed, Some((&s, &g.lexicon)));
+            neon_sign(&mut m, base, dir, 1, &pal, h as u32, Some(&s));
             let tris = m.triangle_count();
-            assert!(
-                tris <= BLADE_TRIANGLES,
-                "{:?}: {tris}",
-                core::str::from_utf8(&s.text(&g.lexicon))
-            );
-            if lettered {
-                worded += 1;
-            }
+            assert!(tris <= BLADE_TRIANGLES, "{s:?}: {tris}");
+            assert_eq!(tris > bare.triangle_count(), s.pictogram.is_some(), "{s:?}");
             assert!(m.vertices.iter().all(|v| v
                 .pos
                 .iter()
@@ -4573,8 +4320,6 @@ mod tests {
                 .all(|c| c.is_finite())));
             assert!(m.vertices.iter().any(|v| v.emissive[3] == Glow::Neon as u8));
         }
-        // Every sign has room for its word.
-        assert_eq!(worded, n, "{worded} of {n} signs lettered");
     }
 
     /// A crossbuck's lamps are baked dark: the crossing gates' own lamps flash at runtime,

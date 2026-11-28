@@ -1,6 +1,6 @@
 // A city hall: the civic building at the head of the main boulevard, where the boulevard
-// meets the road along the foot of the hills, so you see it the whole way up. Grounded;
-// lettered CITY HALL, never a name. Kit format: crates/world/src/landmarks.rs and
+// meets the road along the foot of the hills, so you see it the whole way up. Grounded.
+// Kit format: crates/world/src/landmarks.rs and
 // docs/adr/0007-landmark-kits.md. Kit frame, m: x across the lot (to the right seen from the
 // road), y up, z toward the road; the lot spans x -30..30 and z -48..0, a forecourt in front.
 Kit(
@@ -15,7 +15,6 @@ Kit(
         ("ledge", (color: Srgb(0xC4BBA6), surface: Concrete)),
         ("glass", (color: Pal(Glass), surface: Glass, glow: Some((Srgb(0xFFD9A0), Window)))),
         ("lawn", (color: Pal(Lawn), surface: Lawn)),
-        ("bronze", (color: Srgb(0x6A5432), surface: Metal)),
         ("pole", (color: Pal(MetalDark), surface: Metal)),
         ("banner", (color: Pal(Navy), surface: Paint)),
     ],
@@ -35,7 +34,7 @@ Kit(
                 Box(lo: (-8.0, 0.0, -10.5), hi: (8.0, 0.6, -9.0), paint: "stone"),
                 Box(lo: (-8.0, 0.0, -12.0), hi: (8.0, 0.9, -10.5), paint: "stone"),
                 Box(lo: (-9.0, 0.0, -16.0), hi: (9.0, 1.2, -12.0), paint: "stone"),
-                // The portico: six columns under an entablature lettered CITY HALL and an
+                // The portico: six columns under an entablature and an
                 // attic over it.
                 Cylinder(at: (-7.5, 1.2, -13.5), r: 0.55, h: 9.3, sides: 12, paint: "stone"),
                 Cylinder(at: (-4.5, 1.2, -13.5), r: 0.55, h: 9.3, sides: 12, paint: "stone"),
@@ -45,7 +44,6 @@ Kit(
                 Cylinder(at: (7.5, 1.2, -13.5), r: 0.55, h: 9.3, sides: 12, paint: "stone"),
                 Box(lo: (-8.6, 10.5, -14.4), hi: (8.6, 12.0, -12.6), paint: "ledge"),
                 Box(lo: (-9.0, 12.0, -14.6), hi: (9.0, 13.4, -12.4), paint: "stone"),
-                Letters(at: (0.0, 11.25, -12.6), text: "CITY HALL", size: 0.85, finish: Channel, paint: "bronze"),
                 // The main block behind the portico, the doors, the wings and their windows.
                 Box(lo: (-12.0, 1.2, -40.0), hi: (12.0, 15.0, -14.4), paint: "stone"),
                 Box(lo: (-3.0, 1.2, -14.5), hi: (3.0, 6.0, -14.3), paint: "glass"),
@@ -124,7 +122,7 @@ Kit(
                 Box(lo: (14.5, 6.3, -18.1), hi: (16.5, 8.8, -17.9), paint: "glass"),
                 Box(lo: (18.5, 6.3, -18.1), hi: (20.5, 8.8, -17.9), paint: "glass"),
                 Box(lo: (22.5, 6.3, -18.1), hi: (24.5, 8.8, -17.9), paint: "glass"),
-                // The arcade along the front: piers, a lintel lettered CITY HALL, a tiled
+                // The arcade along the front: piers, a lintel, a tiled
                 // shed roof, lit doors in the shade behind.
                 Box(lo: (-20.0, 0.0, -18.05), hi: (20.0, 4.2, -17.95), paint: "shade"),
                 Box(lo: (-4.0, 0.0, -18.1), hi: (4.0, 3.2, -17.9), paint: "glass"),
@@ -140,7 +138,6 @@ Kit(
                 Box(lo: (19.6, 0.0, -14.4), hi: (20.4, 4.2, -13.6), paint: "stucco"),
                 Box(lo: (-20.4, 4.2, -14.4), hi: (20.4, 5.2, -13.4), paint: "stucco"),
                 Box(lo: (-20.6, 5.2, -18.0), hi: (20.6, 5.5, -13.2), paint: "tile"),
-                Letters(at: (0.0, 4.7, -13.4), text: "CITY HALL", size: 0.7, paint: "shade"),
                 // The tower: its shaft, a ledge, the belfry and its openings, clocks on three
                 // faces, the pyramid roof and a finial.
                 Box(lo: (-4.5, 0.0, -31.0), hi: (4.5, 30.0, -22.0), paint: "stucco"),
@@ -173,7 +170,7 @@ Kit(
         ),
         Variant(
             name: "Moderne tower",
-            about: "A pale stepped tower of the 1930s rising out of a wide base, glass between its piers, CITY HALL in bronze over the doors, a beacon on top.",
+            about: "A pale stepped tower of the 1930s rising out of a wide base, glass between its piers, a beacon on top.",
             paints: [
                 ("stone", (color: Srgb(0xE4DED0), surface: Concrete)),
                 ("beacon", (color: Srgb(0xFF6A50), glow: Some((Srgb(0xFF3A22), Always)))),
@@ -192,7 +189,6 @@ Kit(
                 Box(lo: (9.0, 6.0, -16.1), hi: (23.0, 8.0, -15.9), paint: "glass"),
                 Box(lo: (-4.0, 0.6, -16.1), hi: (4.0, 6.0, -15.9), paint: "glass"),
                 Box(lo: (-5.0, 6.0, -16.4), hi: (5.0, 6.4, -15.0), paint: "ledge"),
-                Letters(at: (0.0, 8.0, -16.0), text: "CITY HALL", size: 1.1, finish: Channel, paint: "bronze"),
                 // The tower in four setbacks, glass between its piers on the lower two.
                 Box(lo: (-9.0, 10.0, -34.0), hi: (9.0, 22.0, -18.0), paint: "stone"),
                 Box(lo: (-7.0, 22.0, -32.5), hi: (7.0, 32.0, -19.5), paint: "stone"),

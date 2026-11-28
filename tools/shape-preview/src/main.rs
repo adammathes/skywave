@@ -12,7 +12,7 @@
 //! (seeds `S..S + 6` in each era).
 //!
 //! `cargo run -p shape-preview -- --signs out.png` draws the sign sheet: the 32
-//! pictograms, then a row in each of the four letterforms.
+//! pictograms, then a row of blade signs.
 
 mod figures;
 mod png;

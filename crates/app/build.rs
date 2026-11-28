@@ -33,7 +33,7 @@ fn main() {
     for (id, text) in builtin::SCENARIOS.iter().filter(|_| bake) {
         let s: Scenario = ron::from_str(text).unwrap_or_else(|e| panic!("scenario {id}: {e}"));
         let text = builtin::grammar_text(&s.grammar).unwrap_or_else(|| panic!("{id}: grammar"));
-        let grammar = builtin::load_builtin_grammar(text).unwrap_or_else(|e| panic!("{id}: {e}"));
+        let grammar = builtin::load_grammar(text).unwrap_or_else(|e| panic!("{id}: {e}"));
         let template = builtin::template(&s.region).unwrap_or_else(|e| panic!("{id}: {e}"));
         let layout = builtin::layout(&s.layout).unwrap_or_else(|e| panic!("{id}: {e}"));
         // The palette only colors the plan's ground, which is not kept.
