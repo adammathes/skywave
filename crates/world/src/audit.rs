@@ -425,3 +425,163 @@ mod tests {
         );
     }
 }
+
+/// Ground showing through pavement this much above it counts (the ground is graded
+/// [`crate::mesh::terrain::UNDER_ROAD_M`] under it).
+pub const POKE_M: f32 = 0.005;
+
+/// Spacing of [`ground_through_pavement`]'s samples.
+pub const POKE_STEP_M: f32 = 0.5;
+
+/// A point where the ground shows through the pavement.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Poke {
+    pub at: [f32; 2],
+    /// How far the ground stands above the pavement, m.
+    pub by: f32,
+    /// On a junction's fan (else on a road's ribbon).
+    pub junction: bool,
+    /// The road's class (on a fan, its widest arm's).
+    pub class: RoadClass,
+}
+
+/// Where the ground pokes up through the asphalt: points on junction fans and road
+/// ribbons (every [`POKE_STEP_M`]) where the terrain mesh lies above the pavement drawn
+/// there. A road more than a deck's clearance under the ground is in a tunnel of the
+/// other level, not poked through: skipped.
+pub fn ground_through_pavement(
+    net: &crate::roads::Network,
+    grid: &crate::mesh::terrain::TerrainGrid,
+) -> Vec<Poke> {
+    let mut out = Vec::new();
+    let mut check = |q: V2, y: f32, junction: bool, class: RoadClass| {
+        let by = grid.height_at(q.x, q.y) - y;
+        if by > POKE_M && by < crate::roads::DECK_CLEARANCE_M {
+            out.push(Poke {
+                at: [q.x, q.y],
+                by,
+                junction,
+                class,
+            });
+        }
+    };
+    for j in &net.junctions {
+        let ring = net.junction_ring(j);
+        if ring.is_empty() {
+            continue;
+        }
+        let class = j
+            .ends
+            .iter()
+            .max_by(|a, b| a.hw.total_cmp(&b.hw))
+            .map_or(RoadClass::Local, |e| e.class);
+        let c = j.pos.at(j.y);
+        for k in 0..ring.len() {
+            let (a, b) = (ring[k], ring[(k + 1) % ring.len()]);
+            let span = (a - c).xz().length().max((b - c).xz().length());
+            let n = (span / POKE_STEP_M) as u32 + 1;
+            for u in 0..=n {
+                for v in 0..=(n - u) {
+                    let (fu, fv) = (u as f32 / n as f32, v as f32 / n as f32);
+                    let p = c + (a - c) * fu + (b - c) * fv;
+                    check(p.xz(), p.y, true, class);
+                }
+            }
+        }
+    }
+    for (i, path) in net.paths.iter().enumerate() {
+        let (ea, eb) = net.ends(i);
+        let (s0, s1) = (ea.trim, path.len() - eb.trim);
+        let mut s = s0;
+        while s < s1 {
+            let mut t = -ea.hw;
+            while t <= ea.hw {
+                let q = path.xz(s, t);
+                check(q, path.y_at(q), false, ea.class);
+                t += POKE_STEP_M;
+            }
+            s += POKE_STEP_M;
+        }
+    }
+    out
+}
+
+/// Two roads whose pavements lie on top of each other: a stretch of one road's
+/// centerline, past its junctions, running on another road's asphalt at its height.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Overlap {
+    /// Where the stretch starts.
+    pub at: [f32; 2],
+    /// The two edges, the one whose centerline runs on the other's asphalt first.
+    pub edges: [u32; 2],
+    /// Length of the stretch, m.
+    pub len_m: f32,
+}
+
+/// A stretch shorter than this is a road's end grazing a neighbor's curb, not an overlap.
+pub const OVERLAP_MIN_M: f32 = 6.0;
+
+/// Every stretch, [`OVERLAP_MIN_M`] or longer, where one road's centerline (between its
+/// junctions' trims, sampled every meter) runs on another's asphalt (between that one's
+/// trims) at its height (within [`crate::roads::DECK_CLEARANCE_M`]: a bridge over a road
+/// is not on it). Real roads never share pavement but at a junction or a merge, which the
+/// trims leave out.
+pub fn overlapping_roads(place: &Place, net: &crate::roads::Network) -> Vec<Overlap> {
+    let mut bins = crate::bins::Bins::over(place, 64.0);
+    for (i, path) in net.paths.iter().enumerate() {
+        let (ea, _) = net.ends(i);
+        for w in path.pts.windows(2) {
+            bins.insert_seg(w[0], w[1], ea.hw, i as u32);
+        }
+    }
+    let mut out = Vec::new();
+    for (i, path) in net.paths.iter().enumerate() {
+        let (ea, eb) = net.ends(i);
+        let (s0, s1) = (ea.trim, path.len() - eb.trim);
+        // The other edge under the current stretch, where it began, how long it is.
+        let mut run: Option<(u32, V2, f32)> = None;
+        let mut s = s0;
+        while s <= s1 {
+            let q = path.xz(s, 0.0);
+            let y = path.y_at(q);
+            let under = bins.holding(q).iter().copied().find(|&k| {
+                if k as usize == i {
+                    return false;
+                }
+                let other = &net.paths[k as usize];
+                let (ka, kb) = net.ends(k as usize);
+                let (t, off) = other.project(q);
+                t > ka.trim
+                    && t < other.len() - kb.trim
+                    && off.abs() < ka.hw
+                    && (other.y_at(q) - y).abs() < crate::roads::DECK_CLEARANCE_M
+            });
+            run = match (run, under) {
+                (Some((k, at, len)), Some(u)) if k == u => Some((k, at, len + 1.0)),
+                (prev, now) => {
+                    if let Some((k, at, len)) = prev {
+                        if len >= OVERLAP_MIN_M {
+                            out.push(Overlap {
+                                at: [at.x, at.y],
+                                edges: [i as u32, k],
+                                len_m: len,
+                            });
+                        }
+                    }
+                    now.map(|u| (u, q, 0.0))
+                }
+            };
+            s += 1.0;
+        }
+        if let Some((k, at, len)) = run {
+            if len >= OVERLAP_MIN_M {
+                out.push(Overlap {
+                    at: [at.x, at.y],
+                    edges: [i as u32, k],
+                    len_m: len,
+                });
+            }
+        }
+    }
+    out
+}
