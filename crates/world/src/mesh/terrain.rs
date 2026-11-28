@@ -28,7 +28,7 @@ use alloc::vec::Vec;
 
 use place::{Place, WaterKind, ZoneId, SIDEWALK_WIDTH_M};
 
-use crate::math::{clamp, floor, lerp, segment_distance, sqrt, value_noise, V2, V3};
+use crate::math::{abs, clamp, floor, lerp, segment_distance, sqrt, value_noise, V2, V3};
 use crate::mesh::{quad, Paint, Pattern, WorldMesh, WorldVertex};
 use crate::palette::{mix, shade, Palette, Rgb};
 use crate::roads::{profile_height, Network, DECK_CLEARANCE_M};
@@ -264,8 +264,10 @@ impl TerrainGrid {
         // samples. A fan is a cone of triangles round the node, folded along its spokes,
         // and ground interpolated across a fold rose through the asphalt in slivers along
         // the spokes. Each cell a fan triangle reaches has its corners lowered under the
-        // lowest the triangle gets inside it: every point of a cell's ground is a blend of
-        // its corners, so it stays under the fan.
+        // triangle's plane there: a cell's ground is a blend of its corners, as exact on a
+        // plane, so it stays under every triangle the cell meets. A sliver's plane can dive
+        // far off the fan, so a corner goes no lower than a meter under the triangle's lowest
+        // in the cell.
         for j in &net.junctions {
             let ring = net.junction_ring(j);
             if ring.is_empty() {
@@ -285,8 +287,14 @@ impl TerrainGrid {
                             continue;
                         };
                         for (x, z) in [(ix, iz), (ix + 1, iz), (ix, iz + 1), (ix + 1, iz + 1)] {
-                            let hp = &mut g.heights[z * g.w + x];
-                            *hp = hp.min(low - UNDER_ROAD_M);
+                            let y =
+                                plane_at([c, a, b], g.pos(x, z)).map_or(low, |y| y.max(low - 1.0));
+                            let i = z * g.w + x;
+                            // Lowered off its road's band (into a fold), it is the fan's now.
+                            if g.heights[i] > y - UNDER_ROAD_M + 0.05 {
+                                roads[i] = NONE;
+                            }
+                            g.heights[i] = g.heights[i].min(y - UNDER_ROAD_M);
                         }
                     }
                 }
@@ -473,6 +481,20 @@ impl TerrainGrid {
         let dz = (self.sample(ix, z1) - self.sample(ix, z0)) / ((z1 - z0) as f32 * self.cell);
         V3::new(-dx, 1.0, -dz).normalize()
     }
+}
+
+/// Height of the plane through `tri` at `p` on the ground; `None` for a triangle seen edge-on.
+fn plane_at(tri: [V3; 3], p: V2) -> Option<f32> {
+    let [a, b, c] = tri;
+    let (u, v) = (b - a, c - a);
+    let det = u.x * v.z - u.z * v.x;
+    if abs(det) < 1e-3 {
+        return None;
+    }
+    let (dx, dz) = (p.x - a.x, p.y - a.z);
+    let s = (dx * v.z - dz * v.x) / det;
+    let t = (u.x * dz - u.z * dx) / det;
+    Some(a.y + s * u.y + t * v.y)
 }
 
 /// Lowest height of triangle `tri` (a plane) over the part of it inside the box `lo..hi`

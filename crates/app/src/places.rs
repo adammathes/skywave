@@ -355,9 +355,9 @@ mod tests {
     /// whose ends cannot agree on a crossing height. Both may only go down.
     const ROAD_OVERLAPS: [(&str, usize, usize); 4] = [
         ("socal_beach_1984", 0, 184),
-        ("bay_loop_2005", 14, 2369),
-        ("mirage_bowl_2001", 1, 3128),
-        ("lake_city_1994", 6, 1696),
+        ("bay_loop_2005", 14, 2159),
+        ("mirage_bowl_2001", 1, 3065),
+        ("lake_city_1994", 6, 1526),
     ];
 
     /// The pavement audit over every built-in world: no ground through a junction, no road
