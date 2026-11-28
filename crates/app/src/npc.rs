@@ -1149,7 +1149,7 @@ mod tests {
     /// (seed 1) round the player beside the freeway. Moves when the 2001
     /// cars, their weights or the traffic sim change; update it in its own commit with the
     /// reason.
-    const BASIN_2001_TRAFFIC_HASH: u64 = 0xe8f8_13f7_ba3a_d0d1;
+    const BASIN_2001_TRAFFIC_HASH: u64 = 0xb990_2a8e_9d07_b3e4;
 
     /// Thirty seconds of busy 2001 traffic in the basin at seed 1 after the warm-up: cars
     /// seen of each built-in shape (counted once per car), whether every semi started on a

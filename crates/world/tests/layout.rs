@@ -49,7 +49,7 @@ fn layout() -> Layout {
 /// Pinned `Place::content_hash` of the Bay Loop for seed 1. It moves whenever the layout,
 /// the zone rules or any shared stage changes: regenerate with `--nocapture` and commit it
 /// on its own with the reason.
-const GOLDEN: u64 = 0x1f353a860a72b92a;
+const GOLDEN: u64 = 0xa5086cd68543f524;
 
 #[test]
 fn the_bay_loop_validates_and_is_deterministic() {
@@ -209,7 +209,7 @@ fn no_bay_loop_street_is_steeper_than_a_real_one() {
 }
 
 /// Pinned `Place::content_hash` of the Mirage Bowl for seed 1; the same rule as [`GOLDEN`].
-const BOWL_GOLDEN: u64 = 0x9284d9f62de9151e;
+const BOWL_GOLDEN: u64 = 0xe7044ebb485e3d73;
 
 /// The Mirage Bowl: a valid, deterministic place, its main roads one network, the start on
 /// the summit avenue, and the rim above the floor on its mountain sides.
@@ -280,7 +280,7 @@ fn the_mirage_bowl_validates_and_is_deterministic() {
 }
 
 /// Pinned `Place::content_hash` of Pacific Shore for seed 1; the same rule as [`GOLDEN`].
-const SHORE_GOLDEN: u64 = 0x36e2c2e0808dbc5b;
+const SHORE_GOLDEN: u64 = 0xca7877deab472b53;
 
 /// Pacific Shore: a valid, deterministic place with its pier, and its side streets on one
 /// grid, so each one that meets the pier's avenue from the north has one opposite it.

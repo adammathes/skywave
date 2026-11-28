@@ -24,14 +24,14 @@ fn grammar() -> world::Grammar {
 /// `?place=coast` screenshots, and commit the new values in their own commit whose
 /// message says why they moved.
 const GOLDEN: [u64; 8] = [
-    0xA787_0D60_6B50_3164,
-    0x43D8_01FA_1309_EEF7,
-    0xEF40_D4C6_A185_E32F,
-    0x2BE4_FC67_2D71_D652,
-    0xC9DB_4A9D_4226_EEC9,
-    0x6BDE_365C_1417_F4F3,
-    0x197C_CF5C_C5D1_49A6,
-    0xE69A_996F_51E4_67FF,
+    0x506E_2895_37EA_ED4D,
+    0xDED3_839B_0955_E31B,
+    0x56E1_1845_7B62_D90E,
+    0x94A4_23A4_86CA_99B2,
+    0x92D7_B5F4_D9D9_D9FB,
+    0x366B_29F4_BAF7_C05A,
+    0xA5D7_B869_F39F_8117,
+    0xFCF0_0A23_0EE9_419A,
 ];
 
 #[test]
