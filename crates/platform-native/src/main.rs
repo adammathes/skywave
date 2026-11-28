@@ -2278,7 +2278,7 @@ mod tests {
     #[test]
     fn idle_frames_draw_the_world_once() {
         // The test town, built at load; the clock fixed at noon; no traffic.
-        const STILL: &str = "?stream=0&t=12:00&traffic=off";
+        const STILL: &str = "?place=town&stream=0&t=12:00&traffic=off";
         // Three seconds for the car to settle on its springs, not drawn.
         const SETTLE: u32 = 270;
         let pause = |app: &mut App| app.open_menu(app::ui::Page::Game);

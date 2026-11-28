@@ -466,7 +466,7 @@ RUST_LOG=wgpu_hal=warn skywave --stats ...
 ```
 
 Useful scenes: `--scene t=22:30 --scene lights=1` (night: coronas and lamps),
-`--scene cam=cockpit`, `--scene stream=0` (the test town built at load). A scripted run
+`--scene cam=cockpit`, `--scene place=town --scene stream=0` (the test town built at load). A scripted run
 holds the camera still, so after the first frames it keeps its cascades and shows no shadow
 cost: for the shadow pass, drive (the Deck command at the top).
 

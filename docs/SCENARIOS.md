@@ -37,8 +37,9 @@ picking one saves it as the `scenario` setting and the platform reloads the game
 moved to that world's procedural place, its start and default time (`SceneSetup::for_world`), the settings
 kept, the radio off; the old app and renderer are dropped whole. A session starts in the world last picked
 unless its scene names a place or a world (`?scenario=<id>` on the web, `--scenario <id>` natively; an id
-that is not built in starts the first world and says so); with none saved, a bare start opens Mirage Bowl
-(`scenario::DEFAULT`) and a scene with other keys the hand-laid test town (`SceneSetup::with_saved_world`). There is no title screen yet: the Worlds tab is
+that is not built in starts the first world and says so); with none saved it opens Mirage Bowl
+(`scenario::DEFAULT`, `SceneSetup::with_saved_world`). The hand-laid test town is a fixture for tests and the
+screenshot goldens, reached only by `place=town`. There is no title screen yet: the Worlds tab is
 reached from the pause menu (and `?menu=worlds` opens the web build on it).
 
 ## Launch scenario
