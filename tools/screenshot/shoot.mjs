@@ -372,7 +372,7 @@ async function writeLibrary() {
 async function runMusic() {
   // "Mute in background" on, and a page the test can hide: `skywaveTestHidden(true)`
   // emulates a tab switch (`document.hidden` and a `visibilitychange` event).
-  const { page, problems } = await open("music", "?stream=0", () => {
+  const { page, problems } = await open("music", "?place=town&stream=0", () => {
     localStorage.setItem("skywave.settings", JSON.stringify({ version: 1, audio: { mute_radio_unfocused: true } }));
     let hidden = false;
     Object.defineProperty(Document.prototype, "hidden", { get: () => hidden });

@@ -1,27 +1,27 @@
 {
   "strip-golden-chase": {
     "about": "The default start at golden hour from the mid chase camera.",
-    "params": { "seed": "1", "car": "gannet_gt", "cam": "chase-mid", "t": "17:40", "still": "1", "stream": "0" }
+    "params": { "place": "town", "seed": "1", "car": "gannet_gt", "cam": "chase-mid", "t": "17:40", "still": "1", "stream": "0" }
   },
   "strip-golden-cockpit": {
     "about": "The default start at golden hour from the driver's seat.",
-    "params": { "seed": "1", "car": "gannet_gt", "cam": "cockpit", "t": "17:40", "still": "1", "stream": "0" }
+    "params": { "place": "town", "seed": "1", "car": "gannet_gt", "cam": "cockpit", "t": "17:40", "still": "1", "stream": "0" }
   },
   "strip-night-cockpit": {
     "about": "The default start at night with the headlights on, from the driver's seat.",
-    "params": { "seed": "1", "car": "gannet_gt", "cam": "cockpit", "t": "22:30", "lights": "1", "still": "1", "stream": "0" }
+    "params": { "place": "town", "seed": "1", "car": "gannet_gt", "cam": "cockpit", "t": "22:30", "lights": "1", "still": "1", "stream": "0" }
   },
   "town-noon-wagon": {
     "about": "The wagon on a residential street at noon from the far chase camera.",
-    "params": { "seed": "1", "car": "homestead_wagon", "cam": "chase-far", "t": "12:00", "pos": "-197.5,-150", "yaw": "0", "still": "1", "stream": "0" }
+    "params": { "place": "town", "seed": "1", "car": "homestead_wagon", "cam": "chase-far", "t": "12:00", "pos": "-197.5,-150", "yaw": "0", "still": "1", "stream": "0" }
   },
   "strip-dusk-near": {
     "about": "Dusk on the strip just after the street lamps come on (sun 7° down), headlights on, from the near chase camera.",
-    "params": { "seed": "1", "car": "gannet_gt", "cam": "chase-near", "t": "18:35", "lights": "1", "pos": "60,-4.9", "yaw": "270", "still": "1", "stream": "0" }
+    "params": { "place": "town", "seed": "1", "car": "gannet_gt", "cam": "chase-near", "t": "18:35", "lights": "1", "pos": "60,-4.9", "yaw": "270", "still": "1", "stream": "0" }
   },
   "town-map-full": {
     "about": "The full-screen map at the default start: the whole town north-up with the player arrow.",
-    "params": { "seed": "1", "car": "gannet_gt", "cam": "chase-mid", "t": "17:40", "map": "1", "still": "1", "stream": "0" }
+    "params": { "place": "town", "seed": "1", "car": "gannet_gt", "cam": "chase-mid", "t": "17:40", "map": "1", "still": "1", "stream": "0" }
   },
   "coast-strip-golden": {
     "about": "The procedural coast streamed round the strip's densest run of neon (the most neon signs within 60 m ahead of any lane point) at golden hour from the far chase camera: the resident ring, the far terrain's hills behind it.",
@@ -61,7 +61,7 @@
   },
   "vehicle-select": {
     "about": "The menu's Car tab (at golden hour, which the studio does not show): the Regent on the turntable in the studio beside the list, its paint swatches and specs.",
-    "params": { "menu": "vehicle", "car": "regent_coupe_cabrio", "t": "17:40", "still": "1", "stream": "0" }
+    "params": { "place": "town", "menu": "vehicle", "car": "regent_coupe_cabrio", "t": "17:40", "still": "1", "stream": "0" }
   },
   "basin-boulevard-night": {
     "about": "Mirage Bowl (the mirage_bowl layout) at night on the boulevard: the eastbound carriageway, the palm median and its lamps, the mini-malls, from the far chase camera.",
