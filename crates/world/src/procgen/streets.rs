@@ -66,6 +66,7 @@ use super::{stage, CELL_M, CHUNK_M};
 use crate::math::{
     abs, clamp, floor, lerp, seg_intersect, segment_distance, sin_cos, sqrt, PI, TAU, V2,
 };
+use crate::roads::{MERGE_COS, MERGE_MAX_M};
 use crate::template::{RegionTemplate, StreetPattern};
 
 /// Curb-to-curb width of a highway.
@@ -112,6 +113,9 @@ const PROFILE_BAND_M: f32 = 7.8;
 const CUT_FILL_M: f32 = 5.0;
 /// Streets crossing with profiles further apart than this do not meet.
 const CROSS_STEP_M: f32 = 1.5;
+/// Streets whose border ends miss a common crossing height by up to this still meet there;
+/// by more, joining them makes 25% crests (the Bay's city hills), so they pass.
+const JOIN_GAP_M: f32 = 2.5;
 /// Grade node heights are relaxed to where streets meet (between the filter and the max).
 const RELAX_GRADE: f32 = 0.119;
 /// A run of a lattice line reaches an arterial it ends this close to.
@@ -3188,15 +3192,23 @@ impl<'a> StreetPlan<'a> {
                                 }
                             }
                         }
-                        // None does: they pass each other.
-                        if lo > hi {
+                        // Where no height suits both border ends (each pins its street
+                        // some way off) by a little, they still meet halfway: passing
+                        // through each other at grade, one ended up buried under the other and
+                        // the cross streets ran into its curbs. Further apart, they pass.
+                        if lo - hi > JOIN_GAP_M {
                             continue;
                         }
+                        let y = if lo > hi {
+                            0.5 * (lo + hi)
+                        } else {
+                            clamp(0.5 * (yi + yj), lo, hi)
+                        };
                         found.push(x);
                         let id = nodes.len() as u32;
                         nodes.push(BNode {
                             pos: x,
-                            y: clamp(0.5 * (yi + yj), lo, hi),
+                            y,
                             pin: Pin::Inner,
                         });
                         splits[i].push((si as u32, t, id));
@@ -3596,15 +3608,31 @@ impl<'a> StreetPlan<'a> {
         let lines_z: Vec<f32> = (1..i32::from(self.m.size_chunks[1]))
             .map(|k| k as f32 * CHUNK_M)
             .collect();
+        // ...but not within a merge's reach of a node where the edge meets another at a
+        // shallow angle: the merge (`roads::Network`) works out its gore along the two
+        // edges, and a border split short of the gore left it a corner fanning out tens of
+        // meters over both roads.
+        let shallow = shallow_ends(art);
         for (e, edge) in art.edges.iter().enumerate() {
+            let len = profile_length(&edge.profile);
+            let mut at = 0.0f32;
             for (s, w) in edge.profile.windows(2).enumerate() {
                 let (a, b) = (w[0], w[1]);
+                let seg = sqrt((b[0] - a[0]) * (b[0] - a[0]) + (b[2] - a[2]) * (b[2] - a[2]));
+                let from = at;
+                at += seg;
                 for (lines, ax, oth) in [(&lines_x, 0usize, 2usize), (&lines_z, 2, 0)] {
                     for &x in lines.iter() {
                         if (a[ax] < x) == (b[ax] < x) || a[ax] == x || b[ax] == x {
                             continue;
                         }
                         let u = (x - a[ax]) / (b[ax] - a[ax]);
+                        let d = from + seg * u;
+                        if (shallow[e][0] && d < MERGE_MAX_M)
+                            || (shallow[e][1] && len - d < MERGE_MAX_M)
+                        {
+                            continue;
+                        }
                         let mut p = [0.0f32; 2];
                         p[ax / 2] = x;
                         p[oth / 2] = a[oth] + (b[oth] - a[oth]) * u;
@@ -3661,22 +3689,184 @@ impl<'a> StreetPlan<'a> {
                 }
             }
         }
+        let glanced = drop_glancing_streets(&nodes, &mut edges);
+        let dead_ends_ok = |p: [f32; 2]| {
+            let rule = self.t.zones.get(self.m.zone_at(p[0], p[1]));
+            rule.is_some_and(|r| {
+                matches!(
+                    r.streets,
+                    StreetPattern::Curvy | StreetPattern::Switchback | StreetPattern::Beachfront
+                )
+            })
+        };
         if self.t.through_streets {
-            let dead_ends_ok = |p: [f32; 2]| {
-                let rule = self.t.zones.get(self.m.zone_at(p[0], p[1]));
-                rule.is_some_and(|r| {
-                    matches!(
-                        r.streets,
-                        StreetPattern::Curvy
-                            | StreetPattern::Switchback
-                            | StreetPattern::Beachfront
-                    )
-                })
-            };
+            cut_back_dead_ends(&mut nodes, &mut edges, dead_ends_ok);
+        }
+        // What the dead-end cuts leave of a block a dropped street was the way into (each
+        // cut may leave another).
+        while glanced && drop_teardrops(&mut edges, nodes.len()) && self.t.through_streets {
             cut_back_dead_ends(&mut nodes, &mut edges, dead_ends_ok);
         }
         RoadGraph { nodes, edges }
     }
+}
+
+/// Drops every side street or alley that runs along on a main road's pavement (its
+/// centerline within the main road's half width, at its height, for [`GLANCE_M`] or more
+/// away from the nodes they share): leaving the main road at a shallow angle or crossing
+/// it at a glancing one, its curbs and walks would lie across the main road's lanes.
+/// What is left of it is a dead end that the dead-end rules then cut back or keep.
+fn drop_glancing_streets(nodes: &[Node], edges: &mut Vec<Edge>) -> bool {
+    let main = |c: RoadClass| !matches!(c, RoadClass::Local | RoadClass::Alley);
+    let (mut lo, mut hi) = (V2::new(f32::MAX, f32::MAX), V2::new(f32::MIN, f32::MIN));
+    for n in nodes {
+        lo = V2::new(lo.x.min(n.pos[0]), lo.y.min(n.pos[1]));
+        hi = V2::new(hi.x.max(n.pos[0]), hi.y.max(n.pos[1]));
+    }
+    if lo.x > hi.x {
+        return false;
+    }
+    let mut bins = crate::bins::Bins::new(lo, hi - lo, 64.0);
+    for (i, e) in edges.iter().enumerate().filter(|(_, e)| main(e.class)) {
+        for w in e.profile.windows(2) {
+            let (a, b) = (V2::new(w[0][0], w[0][2]), V2::new(w[1][0], w[1][2]));
+            bins.insert_seg(a, b, 0.5 * e.width_m, i as u32);
+        }
+    }
+    let on_main = |e: &Edge, q: V2, y: f32| {
+        bins.holding(q).iter().any(|&k| {
+            let m = &edges[k as usize];
+            // Near its own ends the street is in a junction (with this road or with the
+            // next piece of it past a chunk border).
+            let shared = [e.a, e.b].iter().any(|&n| {
+                let p = nodes[n as usize].pos;
+                (V2::new(p[0], p[1]) - q).length() < 0.5 * (m.width_m + e.width_m) + 4.0
+            });
+            !shared
+                && m.profile.windows(2).any(|w| {
+                    let (a, b) = (V2::new(w[0][0], w[0][2]), V2::new(w[1][0], w[1][2]));
+                    let (d, t) = segment_distance(q, a, b);
+                    d < 0.5 * m.width_m && abs(lerp(w[0][1], w[1][1], t) - y) < 2.0
+                })
+        })
+    };
+    let glancing: Vec<bool> = edges
+        .iter()
+        .map(|e| {
+            if e.class != RoadClass::Local {
+                return false;
+            }
+            let mut run = 0.0f32;
+            for w in e.profile.windows(2) {
+                let (a, b) = (V2::new(w[0][0], w[0][2]), V2::new(w[1][0], w[1][2]));
+                let l = (b - a).length();
+                let mut d = 0.0;
+                while d < l {
+                    let t = d / l;
+                    if on_main(e, a + (b - a) * t, lerp(w[0][1], w[1][1], t)) {
+                        run += 1.0;
+                        if run >= GLANCE_M {
+                            return true;
+                        }
+                    } else {
+                        run = 0.0;
+                    }
+                    d += 1.0;
+                }
+            }
+            false
+        })
+        .collect();
+    let mut k = 0;
+    edges.retain(|_| {
+        k += 1;
+        !glancing[k - 1]
+    });
+    glancing.contains(&true)
+}
+
+/// Drops every side street that leaves a junction and comes back to it meeting nothing on
+/// the way (a teardrop): what a dropped glancing street leaves of a block it was the only
+/// way into.
+fn drop_teardrops(edges: &mut Vec<Edge>, nodes: usize) -> bool {
+    let mut at: Vec<Vec<usize>> = vec![Vec::new(); nodes];
+    for (k, e) in edges.iter().enumerate() {
+        at[e.a as usize].push(k);
+        if e.b != e.a {
+            at[e.b as usize].push(k);
+        }
+    }
+    let other = |k: usize, n: u32| {
+        if edges[k].a == n {
+            edges[k].b
+        } else {
+            edges[k].a
+        }
+    };
+    let mut gone = vec![false; edges.len()];
+    for u in 0..nodes as u32 {
+        for &first in &at[u as usize] {
+            if edges[first].class != RoadClass::Local || gone[first] {
+                continue;
+            }
+            let (mut v, mut via, mut walk) = (other(first, u), first, vec![first]);
+            while v != u && at[v as usize].len() == 2 && walk.len() <= edges.len() {
+                via = if at[v as usize][0] == via {
+                    at[v as usize][1]
+                } else {
+                    at[v as usize][0]
+                };
+                walk.push(via);
+                v = other(via, v);
+            }
+            if v == u && walk.iter().all(|&k| edges[k].class == RoadClass::Local) {
+                for k in walk {
+                    gone[k] = true;
+                }
+            }
+        }
+    }
+    let mut k = 0;
+    edges.retain(|_| {
+        k += 1;
+        !gone[k - 1]
+    });
+    gone.contains(&true)
+}
+
+/// A side street running this far on a main road's pavement is dropped.
+const GLANCE_M: f32 = 6.0;
+
+/// Per edge of `g`, whether its `a` and its `b` end meet another edge of `g` at a merge's
+/// shallow angle ([`MERGE_COS`]), their first meter of profile compared.
+fn shallow_ends(g: &RoadGraph) -> Vec<[bool; 2]> {
+    let (nodes, edges) = (g.nodes.len(), &g.edges);
+    // Unit direction away from the node, over the profile's first meter or more.
+    let dir = |p: &[[f32; 3]], from_b: bool| {
+        let at = |k: usize| if from_b { p[p.len() - 1 - k] } else { p[k] };
+        let o = at(0);
+        let mut k = 1;
+        while k + 1 < p.len() && abs(at(k)[0] - o[0]) + abs(at(k)[2] - o[2]) < 1.0 {
+            k += 1;
+        }
+        let q = at(k);
+        let v = V2::new(q[0] - o[0], q[2] - o[2]);
+        v * (1.0 / v.length().max(1e-6))
+    };
+    let mut at_node: Vec<Vec<(usize, usize, V2)>> = vec![Vec::new(); nodes];
+    for (i, e) in edges.iter().enumerate() {
+        at_node[e.a as usize].push((i, 0, dir(&e.profile, false)));
+        at_node[e.b as usize].push((i, 1, dir(&e.profile, true)));
+    }
+    let mut out = vec![[false; 2]; edges.len()];
+    for ends in &at_node {
+        for &(i, k, d) in ends {
+            if ends.iter().any(|&(j, _, f)| j != i && d.dot(f) > MERGE_COS) {
+                out[i][k] = true;
+            }
+        }
+    }
+    out
 }
 
 /// Cuts every side street and alley that dead-ends where `ok` says it may not back to its
