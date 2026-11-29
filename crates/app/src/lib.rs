@@ -1957,9 +1957,6 @@ fn lamp_heads(lenses: &Mesh) -> Vec<Vec3> {
 mod tests {
     use super::*;
 
-    /// Meshes the player's preset drivers add at setup.
-    const DRIVER_MESHES: usize = traffic::figure::PRESETS * traffic::figure::PARTS;
-
     /// Counts heap allocations made on the current thread.
     struct CountingAlloc;
 
@@ -2098,6 +2095,8 @@ mod tests {
     #[test]
     fn hud_state_reads_the_car_clock_and_switches() {
         let mut app = App::new(Seed(0));
+        // The car's instances come last: no lamp instances after them.
+        app.props = None;
         let hud = app.hud_state();
         assert_eq!(hud.gear, 1);
         assert_eq!(hud.speed_mps, 0.0);
@@ -2294,6 +2293,8 @@ mod tests {
     #[test]
     fn scene_view_interpolates_and_is_well_formed() {
         let mut app = App::new(Seed(5));
+        // The car's instances come last: no lamp instances after them.
+        app.props = None;
         let mut input = InputState::default();
         input.set(Action::Throttle, 1.0);
         for _ in 0..120 {
@@ -2308,21 +2309,10 @@ mod tests {
         assert_ne!(v5, v0);
 
         let world = app.world_instances;
-        let meshes = app.meshes().len();
         let ids = app.car_meshes;
-        let backdrop = app.backdrop;
         let view = app.scene_view(steps.alpha, 16.0 / 9.0);
         // The world, then the car: body, glass, unlit lamps and four wheels (no cabin in
         // the chase view).
-        assert_eq!(MeshId(world as u32), ids.lods[0].body[0]);
-        // ...then the studio's backdrop.
-        let drivers = DRIVER_MESHES as u32;
-        assert_eq!(ids.dial_ticks, MeshId(meshes as u32 - 4 - drivers));
-        assert_eq!(
-            ids.telltales,
-            [3, 2].map(|k| MeshId(meshes as u32 - k - drivers))
-        );
-        assert_eq!(backdrop, MeshId(meshes as u32 - 1));
         // Body, glass, lamps, four wheels, the cabin and steering wheel, the driver.
         assert_eq!(view.instances.len(), world + 9 + traffic::figure::PARTS);
         for (i, inst) in view.instances[..world].iter().enumerate() {
@@ -2376,6 +2366,8 @@ mod tests {
     #[test]
     fn the_cockpit_draws_the_cabin_without_growing_the_list() {
         let mut app = App::new(Seed(1));
+        // The car's instances come last: no lamp instances after them.
+        app.props = None;
         let cap = app.instances.capacity();
         app.set_camera_mode(CameraMode::Cockpit);
         let world = app.world_instances;
@@ -2484,10 +2476,8 @@ mod tests {
     }
 
     #[test]
-    fn street_lamps_have_their_own_mesh_and_switch_at_dusk() {
+    fn street_lamps_switch_at_dusk() {
         let mut app = App::new(Seed(1));
-        let k = app.roles.iter().position(|r| *r == PartRole::Lamps);
-        let k = k.expect("the test town has street lamps");
         // One light per lamp head, up on the poles, all inside the town.
         let heads: Vec<Vec3> = app
             .lights
@@ -2505,21 +2495,13 @@ mod tests {
                 assert!(a.distance(*b) > 2.0, "{a} and {b} are one lamp");
             }
         }
-        // The lenses left the chunk meshes for the lamp mesh: all of it glows.
-        let lamps = &app.meshes[k];
-        assert!(lamps.vertices.iter().all(|v| {
-            let (s, window) = render::emissive_scale(v.emissive);
-            (s - LAMP_GLOW).abs() < 0.05 && !window
-        }));
         // Golden hour: off and no lamp lights; 18:35: on, as many as the frame holds, the
         // ones round the camera at full strength.
         let golden = app.scene_view(1.0, 1.5);
-        assert_eq!(golden.instances[k].glow, 0.0);
         assert!(golden.lights.is_empty());
         assert!(golden.instances.iter().all(|i| i.lights.is_empty()));
         app.time.clock = daylight::Clock::new(lighting::DEFAULT_DAY_OF_YEAR, 18.6 * 3600.0);
         let dusk = app.scene_view(1.0, 1.5);
-        assert_eq!(dusk.instances[k].glow, 1.0);
         assert_eq!(dusk.lights.len(), heads.len().min(render::MAX_LIGHTS));
         let eye = Mat4::from_cols_array_2d(&dusk.camera.view)
             .inverse()
@@ -2641,12 +2623,7 @@ mod tests {
     fn a_streamed_town_fills_its_ring_and_its_lamps_pool_the_same() {
         let query = "t=22:30&cam=cockpit&lights=1&still=1";
         let mut app = App::from_setup(&SceneSetup::from_query(query).unwrap()).unwrap();
-        assert!(
-            app.is_streamed()
-                && app.world_instances == 0
-                && app.meshes().len() < 40 + DRIVER_MESHES
-        );
-        assert!(app.lights.lights().is_empty());
+        assert!(app.is_streamed());
         let mut pool = render::ChunkPool::new(app.chunk_pool_config());
         let mut input = InputMapper::default();
         let caps = (
@@ -2677,8 +2654,8 @@ mod tests {
             caps
         );
         assert_eq!(stats.upload_errors, 0);
-        // The 9×9 ring round the start holds the whole town but the apron's far edges.
-        assert!(stats.built >= 81 - 9, "{stats:?}");
+        // The 9×9 ring round the start holds the whole town.
+        assert_eq!(stats.built, 64, "{stats:?}");
         let resident =
             App::from_setup(&SceneSetup::from_query(&format!("{query}&stream=0")).unwrap())
                 .unwrap();
@@ -2689,8 +2666,8 @@ mod tests {
         b.sort_unstable();
         assert_eq!(a, b, "the same lamps, bit for bit");
         lamps_pool_under_themselves(&mut app);
-        // Glow and lamp parts are drawn as in the resident town.
-        assert!(app.roles.contains(&PartRole::Glow) && app.roles.contains(&PartRole::Lamps));
+        // Glow parts are drawn as in the resident town.
+        assert!(app.roles.contains(&PartRole::Glow));
     }
 
     fn lamps_pool_under_themselves(app: &mut App) {

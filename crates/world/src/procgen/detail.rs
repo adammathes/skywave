@@ -365,7 +365,7 @@ impl<'a> Detailer<'a> {
         seed: Seed,
     ) -> Detailer<'a> {
         let net = &plan.net;
-        let grid = &plan.terrain.as_ref().expect("a terrain place").0;
+        let grid = &plan.terrain.0;
         let origin = V2::from_array(place.header.origin_m()) - V2::new(64.0, 64.0);
         let extent = V2::from_array(place.header.extent_m()) + V2::new(128.0, 128.0);
         let cell = 32.0;
@@ -1138,8 +1138,16 @@ impl<'a> Detailer<'a> {
             let (env, plan) = &plans[i];
             scratch.vertices.clear();
             scratch.indices.clear();
-            let site =
-                buildings::house_site(&mut scratch, b, plan, env, &pal, self.seed, i as u32, None);
+            let site = buildings::house_site(
+                &mut scratch,
+                b,
+                plan,
+                env,
+                &pal,
+                self.seed,
+                i as u32,
+                (self.grid, 0.0),
+            );
             let mut rng = self.rng(PART_HOUSE, i as u64);
             for p in site {
                 match p.kind {

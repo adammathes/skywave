@@ -24,7 +24,7 @@ use crate::math::{floor, intersect_lines, lerp, segment_distance, value_noise, V
 use crate::mesh::terrain::TerrainGrid;
 use crate::mesh::{quad, quad_vc, tri, Paint, Pattern, WorldMesh};
 use crate::palette::{mix, shade, Palette};
-use crate::{MeshKind, MeshSet, CURB_M, PAINT_LIFT, TERRAIN_Y};
+use crate::{MeshKind, MeshSet, CURB_M, PAINT_LIFT};
 
 /// Concrete gutter pan along each curb, inside the curb-to-curb width.
 pub(crate) const GUTTER_M: f32 = 0.45;
@@ -1094,27 +1094,15 @@ impl RoadPaints {
     }
 }
 
-/// How deep the backs of sidewalks and curbs reach below their road: just under the town's
-/// flat apron, or a deck's thickness on terrain (cut and fill leave the ground near, not
-/// at, the road's height).
-fn skirt_depth(terrain: Option<&TerrainGrid>) -> f32 {
-    if terrain.is_some() {
-        -DECK_THICKNESS_M
-    } else {
-        TERRAIN_Y
-    }
-}
-
-/// Builds every road and junction mesh into `out`. `terrain` is the cut and filled ground
-/// of a terrain place (decks and piers go where a road rides above it), `None` for the
-/// flat test town.
+/// Builds every road and junction mesh into `out`. `terrain` is the cut and filled
+/// ground: decks and piers go where a road rides above it.
 pub fn build(
     place: &Place,
     net: &Network,
     side_zone: &[[Option<ZoneId>; 2]],
     pal: &Palette,
     seed: u64,
-    terrain: Option<&TerrainGrid>,
+    terrain: &TerrainGrid,
     out: &mut MeshSet,
 ) {
     build_from(
@@ -1142,13 +1130,15 @@ pub fn build_from(
     side_zone: &[[Option<ZoneId>; 2]],
     pal: &Palette,
     seed: u64,
-    terrain: Option<&TerrainGrid>,
+    terrain: &TerrainGrid,
     out: &mut MeshSet,
     from: usize,
     max_vertices: usize,
 ) -> Option<usize> {
     let paints = RoadPaints::new(pal);
-    let skirt = skirt_depth(terrain);
+    // The backs of sidewalks and curbs reach a deck's thickness below their road: cut
+    // and fill leave the ground near, not at, the road's height.
+    let skirt = -DECK_THICKNESS_M;
     let edges = place.roads.edges.len();
     for (i, e) in place.roads.edges.iter().enumerate().skip(from) {
         let path = &net.paths[i];
@@ -1216,9 +1206,17 @@ pub fn build_from(
             if e.class == RoadClass::Highway {
                 median(m, path, ea.trim, len - eb.trim, &paints);
             }
-            if let Some(g) = terrain {
-                deck(m, net, i, ea.trim, len - eb.trim, ea.hw, ea.sw, g, &paints);
-            }
+            deck(
+                m,
+                net,
+                i,
+                ea.trim,
+                len - eb.trim,
+                ea.hw,
+                ea.sw,
+                terrain,
+                &paints,
+            );
         }
         let m = out.at(mid, MeshKind::Marking);
         markings(
@@ -2016,7 +2014,7 @@ mod tests {
             &net,
             j,
             &RoadPaints::new(&Palette::socal_1985()),
-            TERRAIN_Y,
+            -DECK_THICKNESS_M,
         );
         assert!(m.triangle_count() > 40);
         assert!(m

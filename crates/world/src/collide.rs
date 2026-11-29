@@ -5,18 +5,18 @@
 //! - **Ground patches**: polygons at the heights the meshes put them: asphalt (road
 //!   ribbons and junctions) on the road profiles, sidewalks [`CURB_M`] above them, lot pads
 //!   at [`LOT_Y`]. Ribbons and strips follow their edge's profile ([`Patch::edge`]),
-//!   junction fans and corners are planar triangles; the flat test town's are flat (asphalt
-//!   at `y = 0`). Earlier patches win where they overlap, unless they lie a deck's height
-//!   apart (a road over another): then the probe takes the layer the wheel is on.
-//! - **Open ground** wherever no patch is: the apron around the town at [`TERRAIN_Y`], or
-//!   on a terrain place the graded terrain ([`TerrainGrid`], on the mesh's triangles).
+//!   junction fans and corners are planar triangles. Earlier patches win where they
+//!   overlap, unless they lie a deck's height apart (a road over another): then the probe
+//!   takes the layer the wheel is on.
+//! - **Open ground** wherever no patch is: the graded terrain ([`TerrainGrid`], on the
+//!   mesh's triangles).
 //! - **Steps**: every place two patches of different height meet (curbs, sidewalk backs),
 //!   as segments with the height of their upper side.
 //! - **Walls**: one vertical segment per building footprint edge, facing out. Exact for
 //!   extruded footprints, concave ones included.
 //! - **Posts and boxes**: props as vertical cylinders (lamps, trees, hydrants, poles) and
-//!   oriented boxes (benches, hedges, fences, parked cars, a pier's deck): the test town's
-//!   from its own prop passes, a terrain place's from its `Props` table.
+//!   oriented boxes (benches, hedges, fences, parked cars, a pier's deck), from the place's
+//!   `Props` table.
 //!
 //! The collider is a [`vehicle::Ground`]: a wheel ray reads the patch height under it, and
 //! near a step it reads the height at which a wheel of [`WHEEL_RADIUS_M`] would touch the
@@ -43,12 +43,12 @@ use vehicle::{Ground, Hit, Rock, VehicleSpec, VehicleState};
 
 use crate::buildings;
 use crate::grammar::Grammar;
-use crate::ground::{self, Surface as LotSurface};
+use crate::ground;
 use crate::math::{floor, signed_area, sqrt, V2};
 use crate::mesh::terrain::TerrainGrid;
 use crate::props::{self, Prop, PropKind};
 use crate::roads::Network;
-use crate::{ChunkPlan, Palette, CURB_M, LOT_Y, TERRAIN_Y};
+use crate::{ChunkPlan, Palette, CURB_M, LOT_Y};
 
 /// Grid cell edge, m.
 pub const CELL_M: f32 = 16.0;
@@ -111,7 +111,7 @@ impl Surface {
 /// A polygon of ground: `WorldCollider::points[start..start + len]`, any winding. Its
 /// height at a point is `y` plus, when `edge` names a road edge, that edge's profile
 /// height there ([`crate::roads::profile_height`], as the meshes lay the road), else plus
-/// the plane `grad · (p - at)` (zero for the flat patches of the test town).
+/// the plane `grad · (p - at)`.
 #[derive(Clone, Copy, Debug, PartialEq)]
 #[repr(C)]
 pub struct Patch {
@@ -335,11 +335,8 @@ pub struct WorldCollider {
     /// South-west corner of the grid, `[x, z]`, and its size in cells.
     pub origin: [f32; 2],
     pub cells: [u32; 2],
-    /// Height and surface wherever no patch is (the apron around the town).
-    pub apron_y: f32,
-    /// The graded terrain of a terrain place: the ground wherever no patch is (instead of
-    /// the apron).
-    pub terrain: Option<TerrainGrid>,
+    /// The graded terrain: the ground wherever no patch is.
+    pub terrain: TerrainGrid,
     /// Road edge profiles patches follow: edge `e`'s polyline is
     /// `profile_xz[r[0]..r[1]]` (heights `profile_y`) for `r = profile_range[e]`.
     pub profile_xz: Vec<V2>,
@@ -509,7 +506,7 @@ impl Shapes {
     }
 }
 
-/// Which ground a height came from: a patch (by index) or the terrain/apron.
+/// Which ground a height came from: a patch (by index) or the terrain.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Under {
     Patch(u32),
@@ -547,13 +544,13 @@ impl WorldCollider {
     }
 
     /// [`WorldCollider::build`] from the place's [`ChunkPlan`], made already: the roads,
-    /// lots, graded terrain and the test town's props are the meshes' own, not built again.
+    /// lots and graded terrain are the meshes' own, not built again.
     /// Its curb steps are not found yet: call [`WorldCollider::warm_steps`] round whatever
     /// drives on it.
     pub fn with_plan(place: &Place, grammar: &Grammar, plan: &ChunkPlan) -> WorldCollider {
         let net = plan.net();
         let lots = plan.lots();
-        let terrain = plan.grid().cloned();
+        let terrain = plan.grid().clone();
         let mut shapes = Shapes {
             points: Vec::new(),
             patches: Vec::new(),
@@ -562,34 +559,12 @@ impl WorldCollider {
         // Patches in priority order: asphalt, then dropped curbs and sidewalks, then
         // parking lots (their raised pieces first), then lot pads.
         road_patches(place, net, &mut shapes);
-        let terrain_place = crate::is_terrain_place(place);
         let mut lot_walls = Vec::new();
-        if let Some(g) = &terrain {
-            lot_patches(lots, net, g, &mut shapes, &mut lot_walls);
-        }
-        let blocks = if terrain_place {
-            Vec::new()
-        } else {
-            ground::blocks(net)
-        };
-        for b in &blocks {
-            let surface = match ground::block_surface(place, b) {
-                LotSurface::Paved => Surface::Concrete,
-                LotSurface::Lawn | LotSurface::ParkLawn => Surface::Grass,
-            };
-            shapes.patch(&b.poly, LOT_Y, surface);
-        }
+        lot_patches(lots, net, &terrain, &mut shapes, &mut lot_walls);
 
         let mut walls = building_walls(place);
-        if terrain_place {
-            walls.extend(edge_walls(place));
-        }
-        let (posts, mut boxes, lot_cars) = if terrain_place {
-            place_prop_solids(place, &grammar.landmarks)
-        } else {
-            let (posts, boxes) = prop_solids(plan.props(), &grammar.landmarks);
-            (posts, boxes, Vec::new())
-        };
+        walls.extend(edge_walls(place));
+        let (posts, mut boxes, lot_cars) = place_prop_solids(place, &grammar.landmarks);
         boxes.extend(lot_walls);
 
         // Grid over everything, with a cell of margin.
@@ -614,15 +589,9 @@ impl WorldCollider {
         for b in &boxes {
             grow(b.c, b.c);
         }
-        if terrain_place {
-            // The terrain covers the whole place.
-            let (o, e) = (place.header.origin_m(), place.header.extent_m());
-            grow(o, [o[0] + e[0], o[1] + e[1]]);
-        }
-        if lo[0] > hi[0] {
-            lo = [0.0, 0.0];
-            hi = [0.0, 0.0];
-        }
+        // The terrain covers the whole place.
+        let (o, e) = (place.header.origin_m(), place.header.extent_m());
+        grow(o, [o[0] + e[0], o[1] + e[1]]);
         let origin = [lo[0] - CELL_M, lo[1] - CELL_M];
         let cells = [
             ((hi[0] - origin[0]) / CELL_M) as u32 + 2,
@@ -632,7 +601,6 @@ impl WorldCollider {
         let mut c = WorldCollider {
             origin,
             cells,
-            apron_y: TERRAIN_Y,
             terrain,
             profile_xz: Vec::new(),
             profile_y: Vec::new(),
@@ -820,10 +788,7 @@ impl WorldCollider {
 
     /// Height of the ground where no patch is.
     fn open_height(&self, p: [f32; 2]) -> f32 {
-        match &self.terrain {
-            Some(t) => t.height_at(p[0], p[1]),
-            None => self.apron_y,
-        }
+        self.terrain.height_at(p[0], p[1])
     }
 
     fn under_height(&self, u: Under, p: [f32; 2]) -> f32 {
@@ -867,7 +832,7 @@ impl WorldCollider {
         let Some((i0, h0)) = first else {
             return (Under::Open, self.open_height(p));
         };
-        if self.terrain.is_some() && h0 > y_from + LAYER_STEP_M {
+        if h0 > y_from + LAYER_STEP_M {
             // Under a deck: the open ground, if that is below.
             let g = self.open_height(p);
             if g <= y_from + LAYER_STEP_M && h0 - g > LAYER_M {
@@ -957,12 +922,9 @@ impl WorldCollider {
     }
 
     /// How far a point at height `y` over ground point `p` (`[x, z]`) is under the water:
-    /// 0 above the surface, on dry land (the open ground there above the water level) and
-    /// on places without terrain.
+    /// 0 above the surface and on dry land (the open ground there above the water level).
     pub fn water_depth(&self, p: [f32; 2], y: f32) -> f32 {
-        let Some(g) = &self.terrain else {
-            return 0.0;
-        };
+        let g = &self.terrain;
         if g.height_at(p[0], p[1]) >= g.water_level {
             return 0.0;
         }
@@ -989,7 +951,7 @@ impl WorldCollider {
                 let patch = &self.patches[i as usize];
                 patch.edge == NO_EDGE && patch.grad == [0.0, 0.0]
             }
-            Under::Open => self.terrain.is_none(),
+            Under::Open => false,
         };
         if flat {
             return [0.0, 1.0, 0.0];
@@ -1543,21 +1505,16 @@ fn lot_patches(
 /// One outward-facing wall per footprint edge, from below the ground to the wall top.
 fn building_walls(place: &Place) -> Vec<Wall> {
     let mut walls = Vec::new();
-    let terrain = crate::is_terrain_place(place);
     for b in &place.buildings {
         let fp = ground::to_v2(&b.footprint);
-        // On a terrain place the walls stand on the ground under them.
-        let (y0, y1) = if terrain {
-            let (base, drop) = buildings::footing(&b.footprint, |x, z| {
-                place
-                    .terrain
-                    .height_at(&place.header, [x, z])
-                    .unwrap_or(0.0)
-            });
-            (base - drop - 1.0, base + LOT_Y + b.height_m)
-        } else {
-            (-1.0, LOT_Y + b.height_m)
-        };
+        // The walls stand on the ground under them.
+        let (base, drop) = buildings::footing(&b.footprint, |x, z| {
+            place
+                .terrain
+                .height_at(&place.header, [x, z])
+                .unwrap_or(0.0)
+        });
+        let (y0, y1) = (base - drop - 1.0, base + LOT_Y + b.height_m);
         let ccw = signed_area(&fp) > 0.0;
         let n = fp.len();
         for i in 0..n {

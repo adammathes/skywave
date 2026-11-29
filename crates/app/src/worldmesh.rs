@@ -306,14 +306,7 @@ fn cells(lo: f32, hi: f32) -> (i32, i32) {
 /// pattern applied.
 fn emit(out: &mut WorldMesh, src: &[WorldVertex], kind: MeshKind) {
     let v0 = src[0];
-    // The terrain apron beyond the last street is only ever seen from afar, where a pattern
-    // mips to its mean anyway; patterning it would cost more triangles than the town.
-    let apron = kind == MeshKind::Ground && src.iter().all(|v| v.pos[1] == world::TERRAIN_Y);
-    let look = if apron {
-        PLAIN
-    } else {
-        look(v0.color[3], [v0.color[0], v0.color[1], v0.color[2]], kind)
-    };
+    let look = look(v0.color[3], [v0.color[0], v0.color[1], v0.color[2]], kind);
     let mut poly = Poly::new();
     for v in src {
         let c = v.color.map(f32::from);

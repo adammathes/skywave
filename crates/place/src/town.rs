@@ -2,14 +2,14 @@
 
 use alloc::vec;
 use alloc::vec::Vec;
-use core::f32::consts::FRAC_PI_2;
+use core::f32::consts::{FRAC_PI_2, PI};
 use skywave_core::{Rng, Seed};
 
 use crate::{
-    Building, BuildingUse, Edge, Era, Facades, Lanes, Lights, LotKind, Node, Parcel, Place,
-    PlaceHeader, Props, RegionId, RoadClass, RoadGraph, Roof, Sidewalks, Spawn, SpawnKind,
-    StyleTag, Terrain, ZoneId, Zones, CHUNK_SIZE_M, DEFAULT_RES_PER_CHUNK, PLACE_VERSION,
-    SIDEWALK_WIDTH_M,
+    Building, BuildingUse, Edge, Era, Facades, Lanes, Light, LightKind, Lights, LotKind, Node,
+    Parcel, Place, PlaceHeader, Prop, PropKind, Props, RegionId, RoadClass, RoadGraph, Roof,
+    Sidewalks, Spawn, SpawnKind, StyleTag, Terrain, ZoneId, Zones, CHUNK_SIZE_M,
+    DEFAULT_RES_PER_CHUNK, PLACE_VERSION, SIDEWALK_WIDTH_M,
 };
 
 /// Block pitch of the test town (road centerline to centerline), meters.
@@ -62,6 +62,7 @@ pub fn test_grid() -> Place {
     };
     let terrain = Terrain::flat(&header, DEFAULT_RES_PER_CHUNK, 0.0);
     let zones = zone_map(&header, &parcels);
+    let (props, lights) = test_grid_lamps(&roads);
     let mut place = Place {
         header,
         terrain,
@@ -78,8 +79,8 @@ pub fn test_grid() -> Place {
         lanes: Lanes::default(),
         sidewalks: Sidewalks::default(),
         facades: Facades::default(),
-        props: Props::default(),
-        lights: Lights::default(),
+        props,
+        lights,
     };
     place.sort_by_chunk();
     place
@@ -117,6 +118,56 @@ fn zone_map(header: &PlaceHeader, parcels: &[Parcel]) -> Zones {
         }
     }
     Zones { cells }
+}
+
+/// The town's street lamps, hand-laid on both sides of the arterials and one side of the
+/// locals, each with the light in its head.
+fn test_grid_lamps(roads: &RoadGraph) -> (Props, Lights) {
+    /// Curb height (the lamps stand on the sidewalk), the arm's reach over the road and
+    /// the head's height, m.
+    const CURB_M: f32 = 0.15;
+    const ARM_M: f32 = 2.175;
+    const HEAD_Y: f32 = 7.26;
+    let (mut props, mut lights) = (Vec::new(), Vec::new());
+    for (i, e) in roads.edges.iter().enumerate() {
+        let (a, b) = (roads.nodes[e.a as usize].pos, roads.nodes[e.b as usize].pos);
+        // Every edge runs along +X or +Z.
+        let d = if b[0] > a[0] { [1.0, 0.0] } else { [0.0, 1.0] };
+        let len = (b[0] - a[0]) + (b[1] - a[1]);
+        let n = [d[1], -d[0]];
+        let arterial = e.class == RoadClass::Arterial;
+        for (k, sigma) in [1.0f32, -1.0].into_iter().enumerate() {
+            if !arterial && (i % 2 == 0) != (k == 0) {
+                continue;
+            }
+            // Toward the road, and the yaw that faces it (a spawn's heading convention).
+            let t = [-n[0] * sigma, -n[1] * sigma];
+            let yaw = match (t[0] > 0.5, t[0] < -0.5, t[1] > 0.5) {
+                (true, _, _) => -FRAC_PI_2,
+                (_, true, _) => FRAC_PI_2,
+                (_, _, true) => PI,
+                _ => 0.0,
+            };
+            let out = e.width_m * 0.5 + 0.45;
+            let mut s = if arterial && k == 1 { 34.0 } else { 18.0 };
+            while s <= len - 18.0 {
+                let p = [a[0] + d[0] * s - t[0] * out, a[1] + d[1] * s - t[1] * out];
+                props.push(Prop {
+                    pos: [p[0], CURB_M, p[1]],
+                    yaw,
+                    kind: PropKind::StreetLight,
+                });
+                lights.push(Light {
+                    pos: [p[0] + t[0] * ARM_M, CURB_M + HEAD_Y, p[1] + t[1] * ARM_M],
+                    color: [1.0, 0.72, 0.35],
+                    radius: 22.0,
+                    kind: LightKind::Street,
+                });
+                s += if arterial { 32.0 } else { 44.0 };
+            }
+        }
+    }
+    (Props { items: props }, Lights { items: lights })
 }
 
 /// Class, lane count and curb-to-curb width of grid line `line` of the test town.

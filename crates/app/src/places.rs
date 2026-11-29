@@ -186,7 +186,7 @@ mod tests {
                 s.id
             );
             let (baked, graded) = builtin::unbake(&builtin::pack(&p, &plan)).unwrap();
-            assert!(graded.as_ref() == fresh.grid(), "{}", s.id);
+            assert!(graded.as_ref() == Some(fresh.grid()), "{}", s.id);
             assert!(baked == p, "{}", s.id);
         }
     }

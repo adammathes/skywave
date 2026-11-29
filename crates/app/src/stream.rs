@@ -388,13 +388,9 @@ impl PlaceSource {
             }
         }
         statics.sort_by_key(|s| s.chunk);
-        let far = plan
-            .far_terrain(&place, &palette)
-            .map(|m| {
-                let m = convert(&atlas_mesh(&m, MeshKind::Ground), Part::Base);
-                far_tiles(&m, plan.chunk_size(), plan.chunk_range())
-            })
-            .unwrap_or_default();
+        let m = plan.far_terrain(&place, &palette);
+        let m = convert(&atlas_mesh(&m, MeshKind::Ground), Part::Base);
+        let far = far_tiles(&m, plan.chunk_size(), plan.chunk_range());
         let horizon = plan
             .horizon(&place, &palette)
             .map(|m| convert(&atlas_mesh(&m, MeshKind::Ground), Part::Base));
@@ -412,10 +408,10 @@ impl PlaceSource {
         &self.place
     }
 
-    /// A terrain place's far terrain ([`ChunkPlan::far_terrain`]): the whole place's
-    /// ground and water as coarse static meshes under the chunks', so the hills and the
-    /// sea reach the horizon past the resident ring; cut into tiles, each drawn until the
-    /// chunks over it are. Empty for the test town.
+    /// The far terrain ([`ChunkPlan::far_terrain`]): the whole place's ground and water
+    /// as coarse static meshes under the chunks', so the hills and the sea reach the
+    /// horizon past the resident ring; cut into tiles, each drawn until the chunks over
+    /// it are.
     pub fn far_terrain(&self) -> &[FarTile] {
         &self.far
     }
@@ -1161,7 +1157,6 @@ mod tests {
         let t = std::time::Instant::now();
         let src = PlaceSource::new(place, Palette::socal_1985());
         let made = t.elapsed();
-        assert!(src.far_terrain().is_empty(), "the test town is flat");
         let c = build_all(&src);
         eprintln!(
             "source {made:?}, {} statics; {} vertices (most {} in a chunk), {} parts (most {}; \

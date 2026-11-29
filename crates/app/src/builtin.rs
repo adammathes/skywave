@@ -144,7 +144,7 @@ pub fn layout(id: &str) -> Result<Layout, String> {
 #[allow(dead_code)]
 pub fn pack(place: &Place, plan: &world::ChunkPlan) -> Vec<u8> {
     let mut bytes = place::encode(place);
-    let graded = plan.grid().map_or_else(Vec::new, |g| g.bake(place));
+    let graded = plan.grid().bake(place);
     bytes.extend_from_slice(&graded);
     bytes.extend_from_slice(&(graded.len() as u32).to_le_bytes());
     bytes

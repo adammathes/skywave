@@ -40,7 +40,7 @@ pub mod template;
 use alloc::vec::Vec;
 use core::sync::atomic::{AtomicU32, Ordering};
 
-use place::{Place, RegionId, ZoneId, SIDEWALK_WIDTH_M};
+use place::{Place, ZoneId, SIDEWALK_WIDTH_M};
 
 pub use collide::{resolve, Bump, Impact, WorldCollider};
 pub use grammar::Grammar;
@@ -55,8 +55,6 @@ use math::{floor, point_in_polygon, segment_distance, V2};
 pub const CURB_M: f32 = 0.15;
 /// Ground level inside blocks.
 pub const LOT_Y: f32 = CURB_M;
-/// The terrain apron around the town, just below the asphalt so it never shows through.
-pub const TERRAIN_Y: f32 = -0.06;
 /// Lift of paint and overlays above the surface they sit on. Larger than the 1 mm a real
 /// stripe is so 32-bit depth (near plane 0.25 m) separates them out to ~150 m.
 pub const PAINT_LIFT: f32 = 0.005;
@@ -86,7 +84,6 @@ pub struct ChunkMesh {
 pub(crate) enum Keep {
     All,
     Chunk([i32; 2]),
-    Nothing,
 }
 
 /// Collects meshes by chunk and kind while building. A set may keep only one chunk's
@@ -123,7 +120,6 @@ impl MeshSet {
         match self.keep {
             Keep::All => true,
             Keep::Chunk(c) => self.chunk_of(p) == c,
-            Keep::Nothing => false,
         }
     }
 
@@ -186,8 +182,7 @@ pub struct BuildStats {
 #[repr(u8)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub enum Stage {
-    /// A terrain place's graded terrain and water; the test town's apron, lots, parks and
-    /// parking lots ([`MeshKind::Ground`]).
+    /// The graded terrain, the water and the parking lots ([`MeshKind::Ground`]).
     Ground = 0,
     /// Roads, junctions and lane paint ([`MeshKind::Road`], [`MeshKind::Marking`]).
     Roads = 1,
@@ -238,22 +233,16 @@ pub struct ChunkPlan {
     chunk_size: f32,
     net: roads::Network,
     side_zone: Vec<[Option<ZoneId>; 2]>,
-    /// The test town's blocks (none on a terrain place).
-    blocks: Vec<ground::Block>,
-    /// A terrain place's ground with the roads graded in, and its cell colors.
-    terrain: Option<(TerrainGrid, mesh::terrain::CellColors)>,
+    /// The ground with the roads graded in, and its cell colors.
+    terrain: (TerrainGrid, mesh::terrain::CellColors),
     plans: Vec<(Vec<FacadeEnv>, buildings::BuildingPlan)>,
     /// Each building's footprint centroid: its meshes are filed under its chunk.
     centroids: Vec<V2>,
     /// Per building: the ground height its floor stands at and how far the ground falls
-    /// below it ([`buildings::footing`]); zeros on the flat test town.
+    /// below it ([`buildings::footing`]).
     footings: Vec<(f32, f32)>,
-    fronts: Vec<usize>,
-    /// The test town's strip-mall stall width (`LotRules::stall_w`).
-    stall_w: f32,
-    /// Every prop meshed into the chunks, in build order: on the test town the lots'
-    /// parked cars, the house sites', the streets'; on a terrain place its `Props` table
-    /// but for the kinds the app instances ([`props::instanced`]).
+    /// Every prop meshed into the chunks, in build order: the place's `Props` table but
+    /// for the kinds the app instances ([`props::instanced`]).
     props: Vec<props::Prop>,
     /// The grammar the shop signs are drawn from.
     grammar: Grammar,
@@ -281,16 +270,8 @@ impl ChunkPlan {
         let seed = place.header.seed;
         let mut net = roads::Network::new(place);
         let side_zone = side_zones(place, &net);
-        let blocks = if is_terrain_place(place) {
-            Vec::new()
-        } else {
-            ground::blocks(&net)
-        };
-
-        // Plan every building first: the ground needs to know where strip malls face. A
-        // terrain place's buildings get the detailing's signage.
+        // Plan every building first: the ground needs to know where strip malls face.
         let lookup = Lookup::new(place, &net);
-        let terrain_place = is_terrain_place(place);
         let plans: Vec<(Vec<FacadeEnv>, buildings::BuildingPlan)> = place
             .buildings
             .iter()
@@ -300,106 +281,45 @@ impl ChunkPlan {
                 let door_pick = skywave_core::hash64(seed, &[0x444F_4F52, i as u64]) as u32;
                 let zone = building_zone(place, b);
                 let mut plan = buildings::plan_building(b, zone, &env, door_pick, grammar);
-                if terrain_place {
-                    plan.signage = Some(buildings::signage(seed, i as u32, &grammar.signs));
-                }
+                plan.signage = Some(buildings::signage(seed, i as u32, &grammar.signs));
                 (env, plan)
             })
             .collect();
-        let fronts: Vec<usize> = plans.iter().map(|(_, p)| p.frontage).collect();
         let lots = lots::plan(place, &net, &grammar.lots);
         net.cuts = lots::cuts(&lots);
-        let stall_w = grammar.lots.stall_w;
         let centroids = place
             .buildings
             .iter()
             .map(|b| ground::centroid(&ground::to_v2(&b.footprint)))
             .collect();
 
-        // The test town lies on flat lot pads in an apron; a terrain place on its heightfield
-        // with the roads graded in.
-        let terrain = is_terrain_place(place).then(|| {
-            let g = graded.unwrap_or_else(|| TerrainGrid::new(place, &net));
-            let colors = mesh::terrain::CellColors::new(place, &g, palette, seed);
-            (g, colors)
-        });
+        // The ground: the heightfield with the roads graded in.
+        let g = graded.unwrap_or_else(|| TerrainGrid::new(place, &net));
+        let colors = mesh::terrain::CellColors::new(place, &g, palette, seed);
+        let footings: Vec<(f32, f32)> = place
+            .buildings
+            .iter()
+            .map(|b| buildings::footing(&b.footprint, |x, z| g.height_at(x, z)))
+            .collect();
+        let terrain = (g, colors);
+        let props = place_props(place, seed);
 
-        let footings: Vec<(f32, f32)> = match &terrain {
-            Some((g, _)) => place
-                .buildings
-                .iter()
-                .map(|b| buildings::footing(&b.footprint, |x, z| g.height_at(x, z)))
-                .collect(),
-            None => alloc::vec![(0.0, 0.0); place.buildings.len()],
-        };
-
-        // The props, meshing nothing. A terrain place's are in its `Props` table. The test
-        // town's: the lots' parked cars, the house sites' props (their walks go to a
-        // scratch mesh), then the streets' and the parks'.
-        let mut none = MeshSet::new(place.header.chunk_size_m, Keep::Nothing);
-        let mut props = if terrain.is_none() {
-            ground::build(place, &blocks, &fronts, palette, stall_w, seed, &mut none)
-        } else {
-            place_props(place, seed)
-        };
-        let mut scratch = WorldMesh::default();
-        for (i, (b, (env, plan))) in place.buildings.iter().zip(&plans).enumerate() {
-            if terrain.is_some() {
-                break;
-            }
-            scratch.vertices.clear();
-            scratch.indices.clear();
-            props.extend(buildings::house_site(
-                &mut scratch,
-                b,
-                plan,
-                env,
-                palette,
-                seed,
-                i as u32,
-                None,
-            ));
-        }
-        if terrain.is_none() {
-            let parks: Vec<Vec<V2>> = blocks
-                .iter()
-                .filter(|b| ground::is_park(place, b))
-                .map(|b| b.poly.clone())
-                .collect();
-            props.extend(props::place(place, &net, &side_zone, &parks, seed));
-        }
-
-        // The place's chunks and the terrain apron's.
         let o = place.header.chunk_origin;
         let n = place.header.size_chunks;
-        let mut lo = [i32::from(o[0]), i32::from(o[1])];
-        let mut hi = [
+        let lo = [i32::from(o[0]), i32::from(o[1])];
+        let hi = [
             lo[0] + i32::from(n[0].max(1)) - 1,
             lo[1] + i32::from(n[1].max(1)) - 1,
         ];
-        let apron = match terrain {
-            None => ground::apron_bounds(place),
-            Some(_) => None,
-        };
-        if let Some((a, b)) = apron {
-            let (a, b) = (none.chunk_of(a), none.chunk_of(b));
-            for i in 0..2 {
-                lo[i] = lo[i].min(a[i]);
-                hi[i] = hi[i].max(b[i]);
-            }
-        }
         ChunkPlan {
             seed,
-            chunk_size: none.chunk_size,
+            chunk_size: place.header.chunk_size_m,
             net,
             side_zone,
-            blocks,
             terrain,
             plans,
             centroids,
             footings,
-            fronts,
-            stall_w,
             props,
             grammar: grammar.clone(),
             kit: props::PropKit::new(),
@@ -411,12 +331,9 @@ impl ChunkPlan {
     /// Brings a terrain place's plan up to date after the detail pass ([`procgen::detail`])
     /// filled in its props, and paints its terrain with `palette`: re-reads the props
     /// table and recolors the cells. Everything else (the roads, the graded terrain, the
-    /// lots, the buildings' plans) the detail pass leaves as it was. Does nothing on the
-    /// test town, whose props are not in its table.
+    /// lots, the buildings' plans) the detail pass leaves as it was.
     pub fn redetail(&mut self, place: &Place, palette: &Palette) {
-        let Some((g, colors)) = &mut self.terrain else {
-            return;
-        };
+        let (g, colors) = &mut self.terrain;
         *colors = mesh::terrain::CellColors::new(place, g, palette, self.seed);
         self.props = place_props(place, self.seed);
     }
@@ -426,9 +343,9 @@ impl ChunkPlan {
         &self.net
     }
 
-    /// A terrain place's graded terrain; `None` on the test town.
-    pub fn grid(&self) -> Option<&TerrainGrid> {
-        self.terrain.as_ref().map(|(g, _)| g)
+    /// The place's terrain with the roads graded in.
+    pub fn grid(&self) -> &TerrainGrid {
+        &self.terrain.0
     }
 
     /// The place's parking lots.
@@ -459,20 +376,19 @@ impl ChunkPlan {
         ]
     }
 
-    /// A terrain place's far terrain ([`mesh::terrain::build_far`]): the whole place's
-    /// ground and water as one coarse mesh under the chunks' own; `None` for the test town.
-    pub fn far_terrain(&self, place: &Place, palette: &Palette) -> Option<WorldMesh> {
-        let (g, colors) = self.terrain.as_ref()?;
+    /// The far terrain ([`mesh::terrain::build_far`]): the whole place's ground and water
+    /// as one coarse mesh under the chunks' own.
+    pub fn far_terrain(&self, place: &Place, palette: &Palette) -> WorldMesh {
+        let (g, colors) = &self.terrain;
         let mut m = mesh::terrain::build_far(place, g, colors, palette, self.seed);
         far_lights(place, palette, &mut m);
-        Some(m)
+        m
     }
 
-    /// A terrain place's horizon ([`mesh::terrain::build_horizon`]): what continues past
-    /// its sides out to the horizon; `None` for the test town and for a place that is
-    /// water all round.
+    /// The horizon ([`mesh::terrain::build_horizon`]): what continues past the place's
+    /// sides out to the horizon; `None` for a place that is water all round.
     pub fn horizon(&self, place: &Place, palette: &Palette) -> Option<WorldMesh> {
-        let (g, _) = self.terrain.as_ref()?;
+        let (g, _) = &self.terrain;
         let m = mesh::terrain::build_horizon(place, g, palette, self.seed);
         (!m.indices.is_empty()).then_some(m)
     }
@@ -539,19 +455,13 @@ impl ChunkPlan {
     ) -> Option<usize> {
         let seed = self.seed;
         match stage {
-            Stage::Ground => match &self.terrain {
-                // Its parked cars are in `props` already.
-                None => {
-                    let (blocks, fronts) = (&self.blocks, &self.fronts);
-                    ground::build(place, blocks, fronts, palette, self.stall_w, seed, out);
-                }
-                Some((g, colors)) => {
-                    mesh::terrain::build(place, g, colors, palette, seed, out);
-                    lots::mesh(&self.lots, g, &self.net, palette, out);
-                }
-            },
+            Stage::Ground => {
+                let (g, colors) = &self.terrain;
+                mesh::terrain::build(place, g, colors, palette, seed, out);
+                lots::mesh(&self.lots, g, &self.net, palette, out);
+            }
             Stage::Roads => {
-                let terrain = self.terrain.as_ref().map(|(g, _)| g);
+                let terrain = &self.terrain.0;
                 let (net, side_zone) = (&self.net, &self.side_zone);
                 return roads::build_from(
                     place,
@@ -577,7 +487,7 @@ impl ChunkPlan {
                     let mark = m.vertices.len();
                     let s = buildings::build_on(m, b, plan, palette, seed, i as u32, drop);
                     // Its props are in `props` already.
-                    let ground = self.terrain.as_ref().map(|(g, _)| (g, base));
+                    let ground = (&self.terrain.0, base);
                     buildings::house_site(m, b, plan, env, palette, seed, i as u32, ground);
                     if base != 0.0 {
                         for v in &mut m.vertices[mark..] {
@@ -772,12 +682,6 @@ pub fn building_zone(place: &Place, b: &place::Building) -> ZoneId {
     zone_at(place, ground::centroid(&ground::to_v2(&b.footprint)))
 }
 
-/// Whether `place` stands on its own heightfield (a procedural or compiled place) rather
-/// than on the hand-laid test town's flat lot pads at `y = 0`.
-pub fn is_terrain_place(place: &Place) -> bool {
-    place.header.region != RegionId::TestTown
-}
-
 /// Determinism fingerprint of built meshes: every vertex and index, in order.
 pub fn mesh_hash(meshes: &[ChunkMesh]) -> u64 {
     let mut h = 0u64;
@@ -900,9 +804,8 @@ struct Lookup<'a> {
     bin_w: usize,
     parcels: Vec<(Vec<V2>, (V2, V2))>,
     parcel_bins: bins::Bins,
-    /// Road segments: ends, bounds, half width plus sidewalk, edge index. One per edge
-    /// (node to node) on the test town; one per profile segment on a terrain place, whose
-    /// streets curve.
+    /// Road segments: ends, bounds, half width plus sidewalk, edge index. One per profile
+    /// segment (streets curve).
     roads: Vec<RoadSeg>,
     /// `roads` by grid cell, each wherever a facade within [`FACADE_REACH_M`] of its
     /// bounds may be.
@@ -955,13 +858,12 @@ impl Lookup<'_> {
             .collect();
         let parcel_bins = parcel_bins(place, &parcels);
         let nodes = &place.roads.nodes;
-        let terrain = is_terrain_place(place);
         let mut roads = Vec::new();
         for (k, e) in place.roads.edges.iter().enumerate() {
             let (end, _) = net.ends(k);
             let sw = if e.sidewalk { SIDEWALK_WIDTH_M } else { 0.0 };
             let half = end.hw + sw;
-            if terrain && e.profile.len() > 2 {
+            if e.profile.len() > 2 {
                 for w in e.profile.windows(2) {
                     let (ra, rb) = (V2::new(w[0][0], w[0][2]), V2::new(w[1][0], w[1][2]));
                     roads.push((ra, rb, bounds(&[ra, rb]), half, k));
@@ -1087,7 +989,7 @@ mod tests {
         let place = procgen::authored::build_place(skywave_core::Seed(1), &layout, &t, &grammar);
         let pal = Palette::socal_1985();
         let plan = ChunkPlan::new(&place, &pal, &grammar);
-        let g = plan.grid().expect("a terrain place");
+        let g = plan.grid();
         let step = mesh::Paint::new(
             palette::shade(pal.concrete, buildings::STEP_SHADE),
             Pattern::Concrete,
@@ -1107,7 +1009,7 @@ mod tests {
                 &pal,
                 place.header.seed,
                 i as u32,
-                Some((g, base)),
+                (g, base),
             );
             let fp = ground::to_v2(&b.footprint);
             let floor = base + LOT_Y;
@@ -1307,7 +1209,13 @@ mod tests {
 
     #[test]
     fn meshes_are_well_formed() {
-        let place = Place::test_grid();
+        // The town has no props of its own: a bus shelter on the strip.
+        let mut place = Place::test_grid();
+        place.props.items.push(place::Prop {
+            pos: [-134.0, CURB_M, 8.6],
+            yaw: 0.0,
+            kind: place::PropKind::BusShelter { face: 0 },
+        });
         let meshes = build_chunk_meshes(&place, &Palette::socal_1985(), &grammar::coast_80s());
         for c in &meshes {
             let m = &c.mesh;

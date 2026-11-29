@@ -1,28 +1,23 @@
-//! Street furniture and plants: where they go on the test town (a deterministic pass
-//! producing [`Prop`] records) and their low-poly meshes. A terrain place lists its props
-//! in the Place's `Props` table (`procgen::detail`); [`from_place`] turns those into
+//! Street furniture and plants: their low-poly meshes. A place lists its props in its
+//! `Props` table (`procgen::detail`); [`from_place`] turns those into
 //! [`Prop`]s, and [`instanced`] says which the app draws as shared-mesh instances instead
 //! of meshing them into chunks (trees and parked cars).
 
 use alloc::vec::Vec;
 
-use place::{Place, RoadClass, StyleTag, ZoneId};
+use place::{Place, RoadClass, StyleTag};
 use skywave_core::{mix64, Rng, Seed};
 
 use crate::bins::Bins;
-use crate::math::{atan2, point_in_polygon, sin_cos, TAU, V2, V3};
+use crate::math::{atan2, sin_cos, TAU, V2, V3};
 use crate::mesh::{
     boxf, face, frustum, icosphere, lathe, polygon_cap, quad, rect, tri, Frame, Glow, Paint,
     Pattern, UnitSphere, WorldMesh,
 };
 use crate::palette::{mix, shade, Palette, Rgb};
-use crate::roads::Network;
 use crate::signs::pictogram::{self, Pictogram, Tints};
 use crate::signs::ShopSign;
-use crate::{CURB_M, LOT_Y};
 
-const KEY_STREET: u64 = 0x5354_5245;
-const KEY_PARK: u64 = 0x5041_524B;
 const KEY_PROP: u64 = 0x5052_4F50;
 const KEY_PARKED_HOUR: u64 = 0x484F_5552;
 
@@ -176,260 +171,6 @@ pub struct Prop {
     pub kind: PropKind,
     /// Per-prop variation seed.
     pub seed: u32,
-}
-
-/// Places street props along every road side and in parks.
-pub fn place(
-    place: &Place,
-    net: &Network,
-    side_zone: &[[Option<ZoneId>; 2]],
-    parks: &[Vec<V2>],
-    seed: u64,
-) -> Vec<Prop> {
-    let mut out = Vec::new();
-    let nodes = &place.roads.nodes;
-    for (i, e) in place.roads.edges.iter().enumerate() {
-        let mut rng = Rng::new(Seed(seed), &[KEY_STREET, i as u64]);
-        let a = V2::from_array(nodes[e.a as usize].pos);
-        let b = V2::from_array(nodes[e.b as usize].pos);
-        let (ea, eb) = net.ends(i);
-        let len = (b - a).length();
-        let d = (b - a).normalize();
-        let l = d.left();
-        let hw = ea.hw;
-        let at = |s: f32, t: f32| a + d * s + l * t;
-        let arterial = e.class == RoadClass::Arterial;
-        let sides = [
-            (1.0f32, ea.s_left, len - eb.s_right),
-            (-1.0, ea.s_right, len - eb.s_left),
-        ];
-        for (k, (sigma, s0, s1)) in sides.into_iter().enumerate() {
-            let zone = side_zone[i][k];
-            if s1 - s0 < 12.0 {
-                continue;
-            }
-            let toward_road = l * -sigma;
-            // Street lights: both sides of arterials (staggered), one side of locals.
-            let mut lamps: Vec<f32> = Vec::new();
-            let lit_side = arterial || (i % 2 == 0) == (sigma > 0.0);
-            if lit_side {
-                let spacing = if arterial { 32.0 } else { 44.0 };
-                let span = s1 - s0 - 12.0;
-                let count = ((span / spacing) as u32).max(1);
-                let step = span / count as f32;
-                let phase = if arterial && sigma < 0.0 { 0.5 } else { 0.0 };
-                for c in 0..=count {
-                    let s = s0 + 6.0 + step * (c as f32 + phase);
-                    if s > s1 - 6.0 {
-                        break;
-                    }
-                    lamps.push(s);
-                    out.push(prop(
-                        at(s, sigma * (hw + 0.45)),
-                        CURB_M,
-                        toward_road,
-                        PropKind::StreetLight,
-                        &mut rng,
-                    ));
-                }
-            }
-            let clear = |s: f32, lamps: &[f32], r: f32| lamps.iter().all(|&x| (x - s).abs() > r);
-            match zone {
-                Some(ZoneId::Residential) | Some(ZoneId::Park) if !arterial => {
-                    // Shade trees in the parkway.
-                    let mut s = s0 + rng.range_f32(5.0, 10.0);
-                    while s < s1 - 5.0 {
-                        if clear(s, &lamps, 4.0) {
-                            out.push(prop(
-                                at(s, sigma * (hw + 0.7)),
-                                CURB_M,
-                                toward_road,
-                                PropKind::Oak,
-                                &mut rng,
-                            ));
-                        }
-                        s += rng.range_f32(30.0, 40.0);
-                    }
-                }
-                Some(ZoneId::Downtown) => {}
-                Some(_) if arterial => {
-                    // Palms between the lights.
-                    for w in lamps.windows(2) {
-                        let s = (w[0] + w[1]) * 0.5;
-                        out.push(prop(
-                            at(s, sigma * (hw + 1.0)),
-                            CURB_M,
-                            toward_road,
-                            PropKind::PalmTree,
-                            &mut rng,
-                        ));
-                    }
-                }
-                _ => {}
-            }
-            if matches!(zone, Some(ZoneId::Strip) | Some(ZoneId::Downtown)) {
-                for frac in [0.3, 0.7] {
-                    let s = s0 + (s1 - s0) * frac;
-                    if clear(s, &lamps, 3.0) {
-                        out.push(prop(
-                            at(s, sigma * (hw + 1.9)),
-                            CURB_M,
-                            toward_road,
-                            PropKind::Bench,
-                            &mut rng,
-                        ));
-                        out.push(prop(
-                            at(s + 1.6, sigma * (hw + 0.6)),
-                            CURB_M,
-                            toward_road,
-                            PropKind::TrashCan,
-                            &mut rng,
-                        ));
-                    }
-                }
-            }
-            // A hydrant near one corner of every other side.
-            if (i + k) % 2 == 0 {
-                out.push(prop(
-                    at(s0 + 3.5, sigma * (hw + 0.35)),
-                    CURB_M,
-                    toward_road,
-                    PropKind::Hydrant,
-                    &mut rng,
-                ));
-            }
-            // Parked cars along local curbs, facing the direction of travel on that side.
-            if !arterial {
-                let occupancy = match zone {
-                    Some(ZoneId::Residential) => 75,
-                    Some(ZoneId::Park) => 50,
-                    _ => 140,
-                };
-                let lateral = sigma * (hw - 0.45 - 1.0);
-                let facing = d * -sigma;
-                let mut s = ea.trim.max(s0) + 8.0;
-                let end = s1.min(len - eb.trim) - 8.0;
-                while s + 4.6 < end {
-                    if rng.range(0, 256) < occupancy && s > s0 + 6.0 {
-                        let color = rng.range(0, 8) as u8;
-                        out.push(prop(
-                            at(s + 2.3, lateral),
-                            0.0,
-                            facing,
-                            PropKind::ParkedCar { color },
-                            &mut rng,
-                        ));
-                    }
-                    s += 4.6 + rng.range_f32(1.2, 6.0);
-                }
-            }
-        }
-    }
-    intersections(net, &mut out, seed);
-    for (k, park) in parks.iter().enumerate() {
-        park_props(park, &mut out, seed ^ k as u64);
-    }
-    out
-}
-
-fn prop(pos: V2, y: f32, dir: V2, kind: PropKind, rng: &mut Rng) -> Prop {
-    Prop {
-        pos,
-        y,
-        dir,
-        kind,
-        seed: rng.next_u32(),
-    }
-}
-
-/// Signals where arterials cross, stop signs on the other approaches.
-fn intersections(net: &Network, out: &mut Vec<Prop>, seed: u64) {
-    for (ji, j) in net.junctions.iter().enumerate() {
-        if j.ends.len() < 3 {
-            continue;
-        }
-        let mut rng = Rng::new(Seed(seed), &[KEY_STREET, 0xFFFF, ji as u64]);
-        let arterials = j
-            .ends
-            .iter()
-            .filter(|e| e.class == RoadClass::Arterial)
-            .count();
-        // Signals where arterials cross, and at every other four-way along an arterial.
-        let signals = arterials >= 3 || (arterials == 2 && j.ends.len() == 4 && j.node % 2 == 0);
-        for e in &j.ends {
-            // Drivers approaching the node keep to the right: the left side of `dir`.
-            let side = e.dir.left();
-            if signals {
-                let pos = j.pos + e.dir * (e.trim + 1.2) + side * (e.hw + 0.8);
-                let arm_dm = ((e.hw * 0.85) * 10.0) as u8;
-                out.push(prop(
-                    pos,
-                    CURB_M,
-                    -side,
-                    PropKind::TrafficSignal { arm_dm },
-                    &mut rng,
-                ));
-            } else if e.class != RoadClass::Arterial {
-                let pos = j.pos + e.dir * (e.trim + 1.0) + side * (e.hw + 0.6);
-                out.push(prop(pos, CURB_M, e.dir, PropKind::StopSign, &mut rng));
-            }
-        }
-    }
-}
-
-/// Trees on a jittered grid, benches around the plaza, a fountain in the middle.
-fn park_props(poly: &[V2], out: &mut Vec<Prop>, seed: u64) {
-    let mut rng = Rng::new(Seed(seed), &[KEY_PARK]);
-    let mut c = V2::new(0.0, 0.0);
-    for &p in poly {
-        c = c + p;
-    }
-    let c = c * (1.0 / poly.len() as f32);
-    out.push(prop(
-        c,
-        LOT_Y,
-        V2::new(1.0, 0.0),
-        PropKind::Fountain,
-        &mut rng,
-    ));
-    let mids: Vec<V2> = (0..poly.len())
-        .map(|i| (poly[i] + poly[(i + 1) % poly.len()]) * 0.5)
-        .collect();
-    let (mut lo, mut hi) = (V2::new(f32::MAX, f32::MAX), V2::new(f32::MIN, f32::MIN));
-    for p in poly {
-        lo = V2::new(lo.x.min(p.x), lo.y.min(p.y));
-        hi = V2::new(hi.x.max(p.x), hi.y.max(p.y));
-    }
-    let spacing = 13.0;
-    let mut z = lo.y + 6.0;
-    while z < hi.y - 4.0 {
-        let mut x = lo.x + 6.0;
-        while x < hi.x - 4.0 {
-            let p = V2::new(x + rng.range_f32(-3.5, 3.5), z + rng.range_f32(-3.5, 3.5));
-            let near_path = mids
-                .iter()
-                .any(|&m| crate::math::segment_distance(p, m, c).0 < 4.0);
-            if point_in_polygon(p, poly)
-                && !near_path
-                && (p - c).length() > 14.0
-                && rng.range(0, 4) != 0
-            {
-                let kind = if rng.range(0, 5) == 0 {
-                    PropKind::PalmTree
-                } else {
-                    PropKind::Oak
-                };
-                out.push(prop(p, LOT_Y, V2::new(1.0, 0.0), kind, &mut rng));
-            }
-            x += spacing;
-        }
-        z += spacing;
-    }
-    for m in mids {
-        let d = (m - c).normalize();
-        let pos = c + d * 11.5 + d.left() * 2.4;
-        out.push(prop(pos, LOT_Y, -d.left(), PropKind::Bench, &mut rng));
-    }
 }
 
 /// Shared geometry for building many props, and how finely to build them.
@@ -1486,7 +1227,7 @@ pub fn yaw_of_dir(d: V2) -> f32 {
 
 /// Whether the app draws props of `kind` as instances of shared meshes (trees, parked
 /// cars, street lights, power poles and the small street furniture) rather than as part of
-/// their chunk's mesh, on a terrain place.
+/// their chunk's mesh.
 pub fn instanced(kind: place::PropKind) -> bool {
     use place::PropKind as P;
     matches!(
@@ -4191,6 +3932,7 @@ fn pole_sign(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::CURB_M;
 
     fn build_one(kind: PropKind, seed: u32, kit: &PropKit) -> WorldMesh {
         let mut m = WorldMesh::default();
