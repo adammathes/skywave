@@ -597,7 +597,19 @@ impl App {
         app.camera = CameraRig::new(setup.camera.unwrap_or(CameraMode::ChaseMid), &app.drive);
         app.curr = fly_from(&app.camera.pose(&app.drive, 1.0));
         app.prev = app.curr;
-        app.set_fly(setup.fly);
+        app.set_fly(setup.fly || setup.air_m.is_some());
+        if let Some(h) = setup.air_m {
+            // Back off along the heading so the car sits mid-frame under the steep look.
+            const AIR_PITCH: f32 = 1.0;
+            let (s, c) = sin_cos(heading);
+            let back = h / (sin_cos(AIR_PITCH).0 / sin_cos(AIR_PITCH).1);
+            app.curr = FlyCamera {
+                pos: Vec3::new(pos[0] + s * back, y + h, pos[1] + c * back),
+                yaw: heading,
+                pitch: -AIR_PITCH,
+            };
+            app.prev = app.curr;
+        }
         if let Some(t) = setup.time_s {
             app.time.clock = daylight::Clock::new(lighting::DEFAULT_DAY_OF_YEAR, t);
             app.time.clock.speed = 0.0;

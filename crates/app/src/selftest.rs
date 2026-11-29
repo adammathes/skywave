@@ -188,7 +188,7 @@ mod tests {
         assert_eq!(t.place_content_hash, 0xCC64_293B_C157_558A);
         assert_eq!(t.town_mesh_hash, 0xB8F3_7C67_72C2_FDD0);
         assert_eq!(t.map_image_hash, 0x8a97_cf1e_db61_56ae);
-        assert_eq!(t.basin_content_hash, 0x9284_D9F6_2DE9_151E);
+        assert_eq!(t.basin_content_hash, 0xE704_4EBB_485E_3D73);
         assert_eq!(t.drive_hash, 0x7983_a037_ed5c_2963);
         assert_eq!(
             t.replay_hashes,

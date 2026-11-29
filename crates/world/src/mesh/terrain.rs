@@ -28,7 +28,7 @@ use alloc::vec::Vec;
 
 use place::{Place, WaterKind, ZoneId, SIDEWALK_WIDTH_M};
 
-use crate::math::{clamp, floor, lerp, segment_distance, sqrt, value_noise, V2, V3};
+use crate::math::{abs, clamp, floor, lerp, segment_distance, sqrt, value_noise, V2, V3};
 use crate::mesh::{quad, Paint, Pattern, WorldMesh, WorldVertex};
 use crate::palette::{mix, shade, Palette, Rgb};
 use crate::roads::{profile_height, Network, DECK_CLEARANCE_M};
@@ -260,28 +260,41 @@ impl TerrainGrid {
                 }
             }
         }
-        // Junctions: the ground stays under the asphalt fan.
+        // Junctions: the ground stays under the asphalt fan everywhere, not only at the
+        // samples. A fan is a cone of triangles round the node, folded along its spokes,
+        // and ground interpolated across a fold rose through the asphalt in slivers along
+        // the spokes. Each cell a fan triangle reaches has its corners lowered under the
+        // triangle's plane there: a cell's ground is a blend of its corners, as exact on a
+        // plane, so it stays under every triangle the cell meets. A sliver's plane can dive
+        // far off the fan, so a corner goes no lower than a meter under the triangle's lowest
+        // in the cell.
         for j in &net.junctions {
             let ring = net.junction_ring(j);
             if ring.is_empty() {
                 continue;
             }
             let c = j.pos.at(j.y);
-            let (mut lo, mut hi) = (j.pos, j.pos);
-            for p in &ring {
-                lo = V2::new(lo.x.min(p.x), lo.y.min(p.z));
-                hi = V2::new(hi.x.max(p.x), hi.y.max(p.z));
-            }
-            let [x0, x1, z0, z1] = g.span(lo, hi, g.cell);
-            for iz in z0..=z1 {
-                for ix in x0..=x1 {
-                    let q = g.pos(ix, iz);
-                    let n = ring.len();
-                    for k in 0..n {
-                        if let Some(y) = in_triangle(q, c, ring[k], ring[(k + 1) % n]) {
-                            let hp = &mut g.heights[iz * g.w + ix];
-                            *hp = hp.min(y - UNDER_ROAD_M);
-                            break;
+            for k in 0..ring.len() {
+                let (a, b) = (ring[k], ring[(k + 1) % ring.len()]);
+                let lo = V2::new(c.x.min(a.x).min(b.x), c.z.min(a.z).min(b.z));
+                let hi = V2::new(c.x.max(a.x).max(b.x), c.z.max(a.z).max(b.z));
+                let [x0, x1, z0, z1] = g.span(lo, hi, 0.0);
+                for iz in z0..z1 {
+                    for ix in x0..x1 {
+                        let p0 = g.pos(ix, iz);
+                        let p1 = p0 + V2::new(g.cell, g.cell);
+                        let Some(low) = lowest_in_box([c, a, b], p0, p1) else {
+                            continue;
+                        };
+                        for (x, z) in [(ix, iz), (ix + 1, iz), (ix, iz + 1), (ix + 1, iz + 1)] {
+                            let y =
+                                plane_at([c, a, b], g.pos(x, z)).map_or(low, |y| y.max(low - 1.0));
+                            let i = z * g.w + x;
+                            // Lowered off its road's band (into a fold), it is the fan's now.
+                            if g.heights[i] > y - UNDER_ROAD_M + 0.05 {
+                                roads[i] = NONE;
+                            }
+                            g.heights[i] = g.heights[i].min(y - UNDER_ROAD_M);
                         }
                     }
                 }
@@ -470,18 +483,45 @@ impl TerrainGrid {
     }
 }
 
-/// Height of the triangle `a b c` (3D) at ground point `p` if `p` lies in it.
-fn in_triangle(p: V2, a: V3, b: V3, c: V3) -> Option<f32> {
-    let (ax, az, bx, bz, cx, cz) = (a.x, a.z, b.x, b.z, c.x, c.z);
-    let den = (bz - cz) * (ax - cx) + (cx - bx) * (az - cz);
-    if den.abs() < 1e-9 {
+/// Height of the plane through `tri` at `p` on the ground; `None` for a triangle seen edge-on.
+fn plane_at(tri: [V3; 3], p: V2) -> Option<f32> {
+    let [a, b, c] = tri;
+    let (u, v) = (b - a, c - a);
+    let det = u.x * v.z - u.z * v.x;
+    if abs(det) < 1e-3 {
         return None;
     }
-    let l1 = ((bz - cz) * (p.x - cx) + (cx - bx) * (p.y - cz)) / den;
-    let l2 = ((cz - az) * (p.x - cx) + (ax - cx) * (p.y - cz)) / den;
-    let l3 = 1.0 - l1 - l2;
-    let eps = -1e-4;
-    (l1 >= eps && l2 >= eps && l3 >= eps).then_some(l1 * a.y + l2 * b.y + l3 * c.y)
+    let (dx, dz) = (p.x - a.x, p.y - a.z);
+    let s = (dx * v.z - dz * v.x) / det;
+    let t = (u.x * dz - u.z * dx) / det;
+    Some(a.y + s * u.y + t * v.y)
+}
+
+/// Lowest height of triangle `tri` (a plane) over the part of it inside the box `lo..hi`
+/// on the ground, `None` where they do not meet: the triangle clipped to the box, its
+/// lowest corner.
+fn lowest_in_box(tri: [V3; 3], lo: V2, hi: V2) -> Option<f32> {
+    let mut poly: Vec<V3> = tri.to_vec();
+    // Keep the side of each box edge where `inside` holds; cut edges crossing it.
+    let clip = |poly: Vec<V3>, inside: &dyn Fn(V3) -> f32| -> Vec<V3> {
+        let mut out = Vec::with_capacity(poly.len() + 2);
+        for k in 0..poly.len() {
+            let (p, q) = (poly[k], poly[(k + 1) % poly.len()]);
+            let (dp, dq) = (inside(p), inside(q));
+            if dp >= 0.0 {
+                out.push(p);
+            }
+            if (dp >= 0.0) != (dq >= 0.0) {
+                out.push(p + (q - p) * (dp / (dp - dq)));
+            }
+        }
+        out
+    };
+    poly = clip(poly, &|p| p.x - lo.x);
+    poly = clip(poly, &|p| hi.x - p.x);
+    poly = clip(poly, &|p| p.z - lo.y);
+    poly = clip(poly, &|p| hi.y - p.z);
+    poly.iter().map(|p| p.y).reduce(f32::min)
 }
 
 /// Height where the hills' chaparral starts closing up, and the rise over which it does.

@@ -334,6 +334,70 @@ mod tests {
              fewer: lower the pin"
         );
     }
+    /// Per world, seed 1: road overlaps (one road's centerline on another's pavement for
+    /// 6 m or more, without a junction) and half-meter samples of road ribbon where the
+    /// ground shows through. Overlaps are mostly TIGER roads drawn twice and city streets
+    /// whose ends cannot agree on a crossing height. Both may only go down.
+    const ROAD_OVERLAPS: [(&str, usize, usize); 4] = [
+        ("socal_beach_1984", 0, 184),
+        ("bay_loop_2005", 14, 2159),
+        ("mirage_bowl_2001", 1, 3065),
+        ("lake_city_1994", 6, 1526),
+    ];
+
+    /// The pavement audit over every built-in world: no ground through a junction, no road
+    /// laid along another's lanes, and no more ground through the ribbons than pinned.
+    /// Prints where (`cargo test -p app pavement -- --nocapture`).
+    #[test]
+    fn every_world_passes_the_pavement_audit() {
+        let mut wrong = Vec::new();
+        for s in crate::scenario::all() {
+            let (place, plan) = load(PlaceKey::Coast, Seed(1), s).expect("the world builds");
+            let grid = plan.grid();
+            let pokes = world::audit::ground_through_pavement(plan.net(), grid);
+            let junction = pokes.iter().filter(|p| p.junction).count();
+            for p in pokes.iter().filter(|p| p.junction).take(20) {
+                eprintln!(
+                    "{}: ground {:.2} m through a junction (?scenario={}&pos={:.0},{:.0})",
+                    s.id, p.by, s.id, p.at[0], p.at[1]
+                );
+            }
+            let over = world::audit::overlapping_roads(&place, plan.net());
+            let class = |k: u32| place.roads.edges[k as usize].class;
+            for o in &over {
+                eprintln!(
+                    "{}: {:?} on {:?} for {:.0} m (?scenario={}&pos={:.0},{:.0})",
+                    s.id,
+                    class(o.edges[0]),
+                    class(o.edges[1]),
+                    o.len_m,
+                    s.id,
+                    o.at[0],
+                    o.at[1]
+                );
+            }
+            let (ov, pk) = ROAD_OVERLAPS
+                .iter()
+                .find(|k| k.0 == s.id)
+                .map_or((0, 0), |k| (k.1, k.2));
+            let ribbon = pokes.len() - junction;
+            eprintln!(
+                "{}: {junction} junction pokes, {} overlaps (pinned {ov}), {ribbon} ribbon pokes \
+                 (pinned {pk})",
+                s.id,
+                over.len()
+            );
+            if junction > 0 || over.len() != ov || ribbon > pk {
+                wrong.push((s.id.clone(), junction, over.len(), ribbon));
+            }
+        }
+        assert!(
+            wrong.is_empty(),
+            "pavement faults (world, junction pokes, overlaps, ribbon pokes) vs ROAD_OVERLAPS: \
+             {wrong:?}; more: fix the map, fewer: lower the pin"
+        );
+    }
+
     /// The longest dead-straight stretch of a highway or arterial in `place`: its ends, in
     /// the order its edge runs.
     fn longest_straight(place: &Place) -> ([f32; 3], [f32; 3]) {

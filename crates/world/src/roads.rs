@@ -169,9 +169,9 @@ pub fn meet_merges(place: &mut Place) {
 }
 
 /// Ends meeting at less than this angle's cosine (about 30 degrees) merge.
-const MERGE_COS: f32 = 0.866;
+pub(crate) const MERGE_COS: f32 = 0.866;
 /// Merges whose gore would lie farther than this from the node are ordinary corners.
-const MERGE_MAX_M: f32 = 160.0;
+pub(crate) const MERGE_MAX_M: f32 = 160.0;
 
 /// The corner between consecutive ends `a` and `b` (counter-clockwise), lying on `a`'s
 /// left and `b`'s right.
