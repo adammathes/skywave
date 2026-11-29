@@ -60,8 +60,17 @@ fn cars() -> [VehicleSpec; 2] {
     [load(GANNET), load(HOMESTEAD)]
 }
 
+/// The test town with a car parked at a local curb, and its collider.
 fn town() -> (Place, WorldCollider) {
-    let place = Place::test_grid();
+    let mut place = Place::test_grid();
+    place.props.items.push(place::Prop {
+        pos: [-250.0, 0.0, -296.45],
+        yaw: std::f32::consts::FRAC_PI_2,
+        kind: place::PropKind::ParkedCar {
+            vehicle_class: 1,
+            hours: place::ALL_HOURS,
+        },
+    });
     let collider = WorldCollider::build(&place, &grammar());
     (place, collider)
 }
@@ -282,7 +291,6 @@ fn collider_builds_fast_and_matches_the_meshes() {
     let t0 = std::time::Instant::now();
     let c = WorldCollider::build(&place, &grammar());
     let ms = t0.elapsed().as_secs_f64() * 1000.0;
-    let (_, stats) = world::build_with_stats(&place, &world::Palette::socal_1985(), &grammar());
     println!(
         "collider: {} patches, {} steps, {} walls, {} posts, {} boxes on a {:?} grid in {ms:.1} ms",
         c.patches.len(),
@@ -299,17 +307,17 @@ fn collider_builds_fast_and_matches_the_meshes() {
     }
     assert_eq!(
         c.posts.len() + c.boxes.len(),
-        stats.props,
+        place.props.items.len(),
         "one solid per prop"
     );
     let walls: usize = place.buildings.iter().map(|b| b.footprint.len()).sum();
     assert_eq!(c.walls.len(), walls);
     assert_eq!(c, WorldCollider::build(&place, &grammar()), "deterministic");
-    // Heights where the meshes put them: arterial asphalt, its curb, sidewalk, the apron.
+    // Heights where the meshes put them: arterial asphalt, its curb, sidewalk, open ground.
     assert_eq!(c.level_at([150.0, 3.0]).0, 0.0);
     assert_eq!(c.level_at([150.0, 8.0]).0, SIDEWALK_Y);
     assert_eq!(c.level_at([150.0, -8.0]).0, SIDEWALK_Y);
-    assert_eq!(c.level_at([1000.0, 1000.0]).0, world::TERRAIN_Y);
+    assert_eq!(c.level_at([1000.0, 1000.0]).0, 0.0);
     // A wheel next to the curb reads the height at which it touches the curb's edge.
     let r = vehicle::sim::WHEEL_RADIUS_M;
     let near = c.ground_at([150.0, 6.9]);
@@ -538,8 +546,8 @@ fn glancing_hit_yaws_away_and_keeps_speed() {
     }
 }
 
-/// A straight stretch of curb with open asphalt before it and open sidewalk-level ground
-/// (or the apron, if `apron`) for `post` m after it, crossed at `angle` from the road.
+/// A straight stretch of curb with open asphalt before it and the open sidewalk, then the
+/// yard's ground, for `post` m after it, crossed at `angle` from the road.
 /// Returns the start point, the travel direction and the crossing point.
 fn curb_run(
     place: &Place,
@@ -547,7 +555,6 @@ fn curb_run(
     angle: f32,
     pre: f32,
     post: f32,
-    apron: bool,
 ) -> ([f32; 2], [f32; 2], [f32; 2]) {
     let nodes = &place.roads.nodes;
     for e in &place.roads.edges {
@@ -573,9 +580,9 @@ fn curb_run(
                 let ok = levels(c, start, end, 1.0).iter().all(|l| {
                     let first_up = l.iter().position(|&v| v != 0.0);
                     match first_up {
-                        Some(j) if j > 0 => l[j..]
-                            .iter()
-                            .all(|&v| v == SIDEWALK_Y || (apron && v == world::TERRAIN_Y)),
+                        Some(j) if j > 0 => {
+                            l[j..].iter().all(|&v| v == SIDEWALK_Y || v.abs() < 0.1)
+                        }
                         _ => false,
                     }
                 });
@@ -591,17 +598,22 @@ fn curb_run(
 #[test]
 fn slow_cars_mount_the_curb() {
     let (place, c) = town();
-    let (start, d, _) = curb_run(&place, &c, 35.0f32.to_radians(), 7.0, 14.0, false);
+    let (start, d, _) = curb_run(&place, &c, 35.0f32.to_radians(), 7.0, 14.0);
     for (spec, v) in cars()
         .into_iter()
         .flat_map(|s| [(s.clone(), 3.0), (s, 20.0 * MPH)])
     {
         let mut s = launched(&spec, [start[0], 0.0, start[1]], heading_of(d), v);
         let mut peak_vy: f32 = 0.0;
+        // Brakes once every wheel has been up on the sidewalk (it is narrower than a long
+        // car's wheelbase, so not all at once).
+        let mut up = [false; 4];
         let mut braking = false;
         for _ in 0..8 * STEPS_PER_S {
-            let on_top = s.wheels.iter().all(|w| w.grounded && w.contact[1] > 0.1);
-            braking |= on_top;
+            for (u, w) in up.iter_mut().zip(&s.wheels) {
+                *u |= w.grounded && w.contact[1] > 0.1;
+            }
+            braking |= up == [true; 4];
             let inp = if braking { stop(&s) } else { cruise(&s, v) };
             let impact = tick(&spec, &mut s, inp, &c);
             assert_finite(&s);
@@ -616,21 +628,20 @@ fn slow_cars_mount_the_curb() {
             hspeed(&s)
         );
         assert!(braking, "{} never got up", spec.id);
+        // At rest on the sidewalk or on the yard past it.
         for w in &s.wheels {
-            assert!(
-                w.grounded && (w.contact[1] - SIDEWALK_Y).abs() < 0.01,
-                "{ys:?}"
-            );
+            assert!(w.grounded && w.contact[1] > -0.1, "{ys:?}");
         }
-        assert!(hspeed(&s) < 0.05);
-        assert!(s.up()[1] > 0.999);
+        // The brake lets go under 0.3 m/s; a car half off the sidewalk's back creeps on.
+        assert!(hspeed(&s) < 0.35);
+        assert!(s.up()[1] > 0.99);
     }
 }
 
 #[test]
 fn fast_cars_bump_over_the_curb() {
     let (place, c) = town();
-    let (start, d, _) = curb_run(&place, &c, 35.0f32.to_radians(), 7.0, 45.0, true);
+    let (start, d, _) = curb_run(&place, &c, 35.0f32.to_radians(), 7.0, 45.0);
     for (spec, v) in cars()
         .into_iter()
         .flat_map(|s| [(s.clone(), 15.0), (s, 45.0 * MPH)])
@@ -682,7 +693,7 @@ fn rolled_car_on_the_curb_rests_and_rights() {
     // The sim's body-corner ground contacts carry a rolled car; on the collider they read
     // the curb's two levels.
     let (place, c) = town();
-    let (_, d, k) = curb_run(&place, &c, 35.0f32.to_radians(), 7.0, 14.0, false);
+    let (_, d, k) = curb_run(&place, &c, 35.0f32.to_radians(), 7.0, 14.0);
     for spec in cars() {
         let mut s = VehicleState::spawn(&spec, [k[0], 1.2, k[1]], heading_of(d));
         s.rot = vehicle_roof_down(s.rot);
@@ -966,7 +977,7 @@ fn yard_run(c: &WorldCollider) -> ([f32; 2], [f32; 2]) {
         let lv = levels(c, add(mid, w.n, 0.1), add(mid, w.n, k + 8.0), 1.0);
         let ok = lv.iter().all(|l| {
             let j = l.iter().position(|&v| v == 0.0);
-            matches!(j, Some(j) if j > 0 && l[..j].iter().all(|&v| v == SIDEWALK_Y) && l[j..].iter().all(|&v| v == 0.0))
+            matches!(j, Some(j) if j > 0 && l[..j].iter().all(|&v| v == SIDEWALK_Y || v.abs() < 0.1) && l[j..].iter().all(|&v| v == 0.0))
         });
         if ok && clear(c, add(mid, w.n, 0.1), add(mid, w.n, k + 8.0), 1.4, Some(i)) {
             return (start, [-w.n[0], -w.n[1]]);
@@ -982,7 +993,7 @@ fn scripted(
     d: [f32; 2],
 ) -> (u64, f32, f32) {
     let mut s = VehicleState::spawn(spec, [start[0], 0.0, start[1]], heading_of(d));
-    // Speed when all four wheels first stood on the sidewalk level, and the hardest hit.
+    // Speed when a wheel first stood on the sidewalk, and the hardest hit.
     let (mut mounted_at, mut hit) = (0.0f32, 0.0f32);
     for i in 0..10 * STEPS_PER_S {
         let t = i as f32 * DT;
@@ -992,7 +1003,7 @@ fn scripted(
             input(0.0, 0.6)
         };
         hit = hit.max(tick(spec, &mut s, inp, c).hit.speed);
-        if mounted_at == 0.0 && s.wheels.iter().all(|w| w.grounded && w.contact[1] > 0.1) {
+        if mounted_at == 0.0 && s.wheels.iter().any(|w| w.grounded && w.contact[1] > 0.1) {
             mounted_at = hspeed(&s);
         }
         assert_finite(&s);
@@ -1006,7 +1017,7 @@ fn scripted_drive_is_deterministic_and_pinned() {
     // sim, the collider, a spec or the town moves them: run
     // `cargo test -p world --test collide scripted -- --nocapture`, copy the printed hashes
     // here, and commit that on its own with the reason.
-    const PINNED: [u64; 2] = [0x0d24_964a_8b4e_2553, 0xe285_9523_133a_ef9f];
+    const PINNED: [u64; 2] = [0x1378_7662_b00f_a2b4, 0xb4f2_5ec4_1fb2_9148];
     let (_, c) = town();
     let (start, d) = yard_run(&c);
     let mut hashes = [0u64; 2];
@@ -1061,7 +1072,7 @@ fn hill(grade: f32) -> (WorldCollider, [f32; 2]) {
             heights.push((foot[1] - z).max(0.0) * grade);
         }
     }
-    c.terrain = Some(world::TerrainGrid {
+    c.terrain = world::TerrainGrid {
         origin,
         cell,
         w: n,
@@ -1069,7 +1080,7 @@ fn hill(grade: f32) -> (WorldCollider, [f32; 2]) {
         heights,
         flip: vec![0; (n - 1) * (n - 1)],
         water_level: -100.0,
-    });
+    };
     (c, foot)
 }
 

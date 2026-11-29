@@ -791,12 +791,7 @@ mod tests {
             })
         );
         assert_eq!(
-            broken(&|p| p.lights.items.push(Light {
-                pos: [0.0; 3],
-                color: [1.0; 3],
-                radius: 0.0,
-                kind: LightKind::Street,
-            })),
+            broken(&|p| p.lights.items[0].radius = 0.0),
             Err(E::DetailGeometry {
                 table: Table::Lights,
                 item: 0

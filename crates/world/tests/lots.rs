@@ -384,7 +384,7 @@ fn forward(s: &VehicleState) -> V2 {
 fn lot_furniture_lifts_or_stops_the_car_and_paint_does_not() {
     let (place, _, lots) = coast(1);
     let c = WorldCollider::build(&place, &grammar());
-    let ground = |p: V2| c.terrain.as_ref().unwrap().height_at(p.x, p.y);
+    let ground = |p: V2| c.terrain.height_at(p.x, p.y);
     let lot = lots
         .iter()
         .find(|l| !l.stops.is_empty() && !l.islands.is_empty())

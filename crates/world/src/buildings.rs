@@ -3855,10 +3855,10 @@ pub const STEP_SHADE: u32 = 215;
 /// A house's front yard: a walkway from the door to the sidewalk, a driveway beside the
 /// house, and maybe a shade tree and a car in the driveway (returned as props).
 ///
-/// On a terrain place `ground` is its grid and the house's floor base (the mesh is lifted by
-/// `base` afterwards): the walk and driveway are laid along the ground in short pieces, so
-/// they run from the street level up or down to the house, and steps climb from the walk to
-/// a door above the ground. Without it they lie flat on the lot.
+/// `ground` is the place's grid and the house's floor base (the mesh is lifted by `base`
+/// afterwards): the walk and driveway are laid along the ground in short pieces, so they
+/// run from the street level up or down to the house, and steps climb from the walk to a
+/// door above the ground.
 #[allow(clippy::too_many_arguments)]
 pub fn house_site(
     m: &mut WorldMesh,
@@ -3868,7 +3868,7 @@ pub fn house_site(
     pal: &Palette,
     seed: u64,
     index: u32,
-    ground: Option<(&TerrainGrid, f32)>,
+    ground: (&TerrainGrid, f32),
 ) -> Vec<Prop> {
     let mut props = Vec::new();
     let i = plan.frontage;
@@ -3885,24 +3885,10 @@ pub fn house_site(
     let bay = fp.len / fp.columns as f32;
     let door = fp.door.unwrap_or(0);
     let cx = (door as f32 + 0.5) * bay;
-    let y = LOT_Y + 0.008;
+    let (g, base) = ground;
     let walk = Paint::new(pal.concrete, Pattern::Concrete);
     let drive = Paint::new(shade(pal.concrete, 230), Pattern::Concrete);
     let flat = |m: &mut WorldMesh, x0: f32, x1: f32, z0: f32, z1: f32, paint: Paint| {
-        let Some((g, base)) = ground else {
-            quad(
-                m,
-                [
-                    f.p(x0, y, z0),
-                    f.p(x1, y, z0),
-                    f.p(x1, y, z1),
-                    f.p(x0, y, z1),
-                ],
-                V3::Y,
-                paint,
-            );
-            return;
-        };
         let at = |x: f32, z: f32| {
             let q = f.p(x, 0.0, z);
             q.xz().at(g.height_at(q.x, q.z) - base + YARD_LIFT_M)
@@ -3921,7 +3907,7 @@ pub fn house_site(
     };
     // On ground below the floor the walk climbs to the door by steps out from the wall.
     let mut walk_z0 = 0.9;
-    if let Some((g, base)) = ground {
+    {
         let at = |x: f32, z: f32| {
             let q = f.p(x, 0.0, z);
             g.height_at(q.x, q.z) - base

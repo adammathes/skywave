@@ -620,9 +620,7 @@ fn far_terrain_lies_under_the_ground() {
     let pal = Palette::socal_1985();
     for seed in 1..=2u64 {
         let p = build_place(Seed(seed), &template(), &grammar());
-        let far = ChunkPlan::new(&p, &pal, &grammar())
-            .far_terrain(&p, &pal)
-            .unwrap();
+        let far = ChunkPlan::new(&p, &pal, &grammar()).far_terrain(&p, &pal);
         let grid = TerrainGrid::new(&p, &Network::new(&p));
         let tris = far.indices.len() / 3;
         assert!(
@@ -684,7 +682,7 @@ fn horizon_rises_past_the_land_and_leaves_the_sea() {
     let pal = Palette::socal_1985();
     let p = build_place(Seed(1), &template(), &grammar());
     let plan = ChunkPlan::new(&p, &pal, &grammar());
-    let far = plan.far_terrain(&p, &pal).unwrap();
+    let far = plan.far_terrain(&p, &pal);
     let h = plan.horizon(&p, &pal).unwrap();
     let ext = p.header.extent_m();
     let tris = h.indices.len() / 3;

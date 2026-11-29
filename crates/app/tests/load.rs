@@ -40,7 +40,6 @@ fn a_load_builds_the_grid_the_lots_and_the_plan_once() {
     ] {
         assert_eq!(builds(query), baked, "{query}");
     }
-    // The test town has no terrain to grade.
-    let town = BuildCounts { grids: 0, ..once };
-    assert_eq!(builds("place=town&stream=1"), town);
+    // The test town is graded like any place.
+    assert_eq!(builds("place=town&stream=1"), once);
 }

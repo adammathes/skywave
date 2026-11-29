@@ -186,7 +186,7 @@ mod tests {
                 s.id
             );
             let (baked, graded) = builtin::unbake(&builtin::pack(&p, &plan)).unwrap();
-            assert!(graded.as_ref() == fresh.grid(), "{}", s.id);
+            assert!(graded.as_ref() == Some(fresh.grid()), "{}", s.id);
             assert!(baked == p, "{}", s.id);
         }
     }
@@ -353,7 +353,7 @@ mod tests {
         let mut wrong = Vec::new();
         for s in crate::scenario::all() {
             let (place, plan) = load(PlaceKey::Coast, Seed(1), s).expect("the world builds");
-            let grid = plan.grid().expect("a terrain grid");
+            let grid = plan.grid();
             let pokes = world::audit::ground_through_pavement(plan.net(), grid);
             let junction = pokes.iter().filter(|p| p.junction).count();
             for p in pokes.iter().filter(|p| p.junction).take(20) {

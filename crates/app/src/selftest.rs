@@ -185,11 +185,11 @@ mod tests {
     fn selftest_matches_the_pins_and_the_committed_json() {
         let t = SelfTest::run();
         // The same values the crates' own golden tests pin.
-        assert_eq!(t.place_content_hash, 0x324D_158F_EC2A_D198);
-        assert_eq!(t.town_mesh_hash, 0x3AB2_A4A3_9758_81F6);
+        assert_eq!(t.place_content_hash, 0xCC64_293B_C157_558A);
+        assert_eq!(t.town_mesh_hash, 0xB8F3_7C67_72C2_FDD0);
         assert_eq!(t.map_image_hash, 0x8a97_cf1e_db61_56ae);
         assert_eq!(t.basin_content_hash, 0xE704_4EBB_485E_3D73);
-        assert_eq!(t.drive_hash, 0x00ca_2945_cfce_8472);
+        assert_eq!(t.drive_hash, 0x7983_a037_ed5c_2963);
         assert_eq!(
             t.replay_hashes,
             [0xd5af_4975_7cea_8e82, 0xf585_c02e_6317_c1bc]
