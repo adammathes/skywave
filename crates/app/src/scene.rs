@@ -4,15 +4,14 @@
 //! URL query (`?t=17:40&cam=cockpit`), the desktop build from `--scene key=value` flags.
 //!
 //! A scene that names neither a place nor a world opens the world last picked on the World
-//! page, in its procedural place; with nothing saved, a bare start (no keys at all) opens
-//! [`crate::scenario::DEFAULT`], Mirage Bowl in daylight at its default time, and any other
-//! scene the test town ([`SceneSetup::with_saved_world`]). The screenshot goldens' scenes
-//! always set keys.
+//! page, in its procedural place; with nothing saved, [`crate::scenario::DEFAULT`], Mirage
+//! Bowl ([`SceneSetup::with_saved_world`]). The hand-laid test town is a fixture for tests
+//! and the screenshot goldens: only a scene that asks for it (`place=town`) is in it.
 //!
 //! Keys (every one optional):
 //! - `seed=<u64>`: seed of the place (default 1): the test town's detail, or the whole
 //!   procedural place.
-//! - `place=<name>`: `town` (the hand-laid test town, the default for a scene with keys),
+//! - `place=<name>`: `town` (the hand-laid test town, for tests and goldens),
 //!   `coast` (the procedural place of the scenario's region template for the seed) or
 //!   `gallery` (the landmark gallery, `world::landmarks::gallery`: every landmark kit's
 //!   variants side by side on lettered lots, dressed as the scenario's world;
@@ -20,9 +19,9 @@
 //! - `scenario=<id>`: the world (`crate::scenario`, `assets/scenarios/<id>.ron`) and its
 //!   procedural place (`place=coast`; a later `place=town` puts its cars and light in the
 //!   test town). An id that is not built in is the first scenario, and a toast says so.
-//!   Default: the first scenario, or the world last picked on the World page when the
-//!   scene names neither a place nor a scenario, or for a bare start with nothing saved
-//!   [`crate::scenario::DEFAULT`] ([`SceneSetup::with_saved_world`]).
+//!   Default: the world last picked on the World page when the scene names neither a
+//!   place nor a scenario, else [`crate::scenario::DEFAULT`]
+//!   ([`SceneSetup::with_saved_world`]); the first scenario under `place=town`.
 //! - `car=<id>`: built-in vehicle id (default: the vehicle setting, the car last picked,
 //!   else [`DEFAULT_VEHICLE`]).
 //! - `paint=<n>`: the car's palette entry, counting from 0 (default: 0 with `car=`, else the
@@ -237,9 +236,8 @@ impl SceneSetup {
     }
 
     /// Unless the scene names a place or a world, the world last picked on the World page
-    /// (`settings_json`, the saved settings document), if any; else, for a bare start (the
-    /// scene is [`SceneSetup::default`]), [`crate::scenario::DEFAULT`]. A scene with any
-    /// other key stays in the test town.
+    /// (`settings_json`, the saved settings document), if any; else
+    /// [`crate::scenario::DEFAULT`]. Only `place=town` opens the test town.
     pub fn with_saved_world(mut self, settings_json: Option<&str>) -> SceneSetup {
         if self.place_given {
             return self;
@@ -247,12 +245,8 @@ impl SceneSetup {
         let saved = settings_json
             .and_then(|t| crate::settings::Settings::from_json(t).0.scenario)
             .and_then(crate::scenario::index_of);
-        let bare = || {
-            (self == SceneSetup::default())
-                .then(|| crate::scenario::index_of(crate::scenario::DEFAULT))
-                .flatten()
-        };
-        if let Some(i) = saved.or_else(bare) {
+        let default = || crate::scenario::index_of(crate::scenario::DEFAULT);
+        if let Some(i) = saved.or_else(default) {
             self.set_world(i);
         }
         self
@@ -446,8 +440,8 @@ mod tests {
         assert_eq!((s.scenario, s.place), (1, PlaceKey::Coast));
         let s = SceneSetup::from_query("place=town").unwrap();
         assert_eq!(s.clone().with_saved_world(Some(&json)), s);
-        // A bare start with nothing saved is in the default world; a scene with any key
-        // stays in the test town.
+        // With nothing saved a start is in the default world, bare or with other keys:
+        // only `place=town` is in the test town.
         let mirage = crate::scenario::index_of(crate::scenario::DEFAULT).unwrap();
         for saved in [None, Some("{}")] {
             let s = SceneSetup::default().with_saved_world(saved);
@@ -455,7 +449,15 @@ mod tests {
             assert_eq!(s.car, crate::scenario::get(mirage).default_vehicle);
             assert!(!s.place_given && s.time_s.is_none());
         }
-        let s = SceneSetup::from_query("t=12:00").unwrap();
+        let s = SceneSetup::from_query("t=12:00&car=pipit_hatch")
+            .unwrap()
+            .with_saved_world(None);
+        assert_eq!((s.scenario, s.place), (mirage, PlaceKey::Coast));
+        assert_eq!(
+            (s.car.as_str(), s.time_s),
+            ("pipit_hatch", Some(12.0 * 3600.0))
+        );
+        let s = SceneSetup::from_query("t=12:00&place=town").unwrap();
         assert_eq!(s.clone().with_saved_world(None), s);
         assert_eq!(s.place, PlaceKey::TestTown);
         // A saved pick still wins over the default world.

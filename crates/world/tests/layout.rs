@@ -13,7 +13,6 @@ use world::template::RegionTemplate;
 
 const GRAMMAR: &str = include_str!("../../../assets/grammar/bay_area_2005.ron");
 const BASIN_GRAMMAR: &str = include_str!("../../../assets/grammar/socal_basin_2001.ron");
-const LEXICON: &str = include_str!("../../../assets/grammar/lexicon_2001.ron");
 const BAY_AREA: &str = include_str!("../../../assets/regions/bay_area.ron");
 const BAY_LOOP: &str = include_str!("../../../assets/layouts/bay_loop.ron");
 const SOCAL_BOWL: &str = include_str!("../../../assets/regions/socal_bowl.ron");
@@ -25,7 +24,6 @@ fn grammar() -> world::Grammar {
 
 fn grammar_from(text: &str) -> world::Grammar {
     let mut g: world::Grammar = ron::from_str(text).expect("parse grammar");
-    g.lexicon = ron::from_str(LEXICON).expect("parse lexicon");
     g.validate().expect("validate grammar");
     g.landmarks = world::landmarks::BUILTIN
         .iter()

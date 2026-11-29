@@ -255,9 +255,7 @@ pub struct ChunkPlan {
     /// parked cars, the house sites', the streets'; on a terrain place its `Props` table
     /// but for the kinds the app instances ([`props::instanced`]).
     props: Vec<props::Prop>,
-    /// Per prop, the shop sign a blade sign is lettered with (`None` for every other kind).
-    shop_signs: Vec<Option<signs::lexicon::ShopSign>>,
-    /// The grammar the shop signs are lettered by.
+    /// The grammar the shop signs are drawn from.
     grammar: Grammar,
     kit: props::PropKit,
     /// Chunks that may hold a mesh, `[min, max]` inclusive.
@@ -371,8 +369,6 @@ impl ChunkPlan {
             props.extend(props::place(place, &net, &side_zone, &parks, seed));
         }
 
-        let shop_signs = shop_signs(grammar, seed, &props);
-
         // The place's chunks and the terrain apron's.
         let o = place.header.chunk_origin;
         let n = place.header.size_chunks;
@@ -405,7 +401,6 @@ impl ChunkPlan {
             fronts,
             stall_w,
             props,
-            shop_signs,
             grammar: grammar.clone(),
             kit: props::PropKit::new(),
             chunk_range: [lo, hi],
@@ -424,7 +419,6 @@ impl ChunkPlan {
         };
         *colors = mesh::terrain::CellColors::new(place, g, palette, self.seed);
         self.props = place_props(place, self.seed);
-        self.shop_signs = shop_signs(&self.grammar, self.seed, &self.props);
     }
 
     /// The place's road network, with the lots' curb cuts.
@@ -606,21 +600,21 @@ impl ChunkPlan {
                 for (i, p) in self.props.iter().enumerate().skip(from) {
                     if out.wants(p.pos) {
                         let m = out.at(p.pos, MeshKind::Prop);
-                        match &self.shop_signs[i] {
-                            Some(s) => props::shop_sign(m, p, palette, s, &self.grammar.lexicon),
-                            None if setpieces::is_set_piece(p.kind) => {
-                                setpieces::build(m, p, palette, &self.grammar.lexicon)
+                        match p.kind {
+                            props::PropKind::NeonSign { .. } | props::PropKind::PoleSign { .. } => {
+                                let h = skywave_core::hash64(self.seed, &[KEY_SHOP_SIGN, i as u64]);
+                                let s = signs::ShopSign::draw(&self.grammar.signs, h);
+                                props::shop_sign(m, p, palette, &s);
                             }
-                            None => match p.kind {
-                                props::PropKind::Landmark { kit, variant } => {
-                                    if let Some(k) = self.grammar.landmarks.get(usize::from(kit)) {
-                                        let base = p.pos.at(p.y);
-                                        let v = usize::from(variant);
-                                        landmarks::build(m, k, v, base, p.dir, palette);
-                                    }
+                            _ if setpieces::is_set_piece(p.kind) => setpieces::build(m, p, palette),
+                            props::PropKind::Landmark { kit, variant } => {
+                                if let Some(k) = self.grammar.landmarks.get(usize::from(kit)) {
+                                    let base = p.pos.at(p.y);
+                                    let v = usize::from(variant);
+                                    landmarks::build(m, k, v, base, p.dir, palette);
                                 }
-                                _ => props::build(m, p, palette, &self.kit),
-                            },
+                            }
+                            _ => props::build(m, p, palette, &self.kit),
                         }
                         if out.kept_vertices() >= max_vertices {
                             return Some(i + 1);
@@ -696,29 +690,8 @@ fn place_props(place: &Place, seed: u64) -> Vec<props::Prop> {
     out
 }
 
-/// Per prop, the shop sign a blade sign is lettered with: every blade sign a shop sign of
-/// the grammar's, no name repeated nearby.
-fn shop_signs(
-    grammar: &Grammar,
-    seed: u64,
-    props: &[props::Prop],
-) -> Vec<Option<signs::lexicon::ShopSign>> {
-    let blades: Vec<usize> = (0..props.len())
-        .filter(|&i| {
-            matches!(
-                props[i].kind,
-                props::PropKind::NeonSign { .. } | props::PropKind::PoleSign { .. }
-            )
-        })
-        .collect();
-    let at: Vec<V2> = blades.iter().map(|&i| props[i].pos).collect();
-    let drawn = signs::lexicon::assign(&grammar.signs, &grammar.lexicon, grammar.era, seed, &at);
-    let mut out = alloc::vec![None; props.len()];
-    for (&i, s) in blades.iter().zip(drawn) {
-        out[i] = Some(s);
-    }
-    out
-}
+/// Rng key for shop signs.
+const KEY_SHOP_SIGN: u64 = 0x5348_5047_4E53;
 
 /// Builds all meshes of `place`, grouped by chunk and [`MeshKind`], sorted by kind then
 /// chunk.
@@ -1220,7 +1193,7 @@ mod tests {
         // Pinned fingerprint: change deliberately, in its own commit, with the reason.
         assert_eq!(
             mesh_hash(&meshes),
-            0xEE11_FD41_AF94_9309,
+            0x3AB2_A4A3_9758_81F6,
             "{:#018X}",
             mesh_hash(&meshes)
         );

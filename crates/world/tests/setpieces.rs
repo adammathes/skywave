@@ -15,14 +15,12 @@ use world::template::RegionTemplate;
 use world::{resolve, WorldCollider};
 
 const GRAMMAR: &str = include_str!("../../../assets/grammar/socal_basin_2001.ron");
-const LEXICON: &str = include_str!("../../../assets/grammar/lexicon_2001.ron");
 const BASIN: &str = include_str!("../../../assets/regions/socal_bowl.ron");
 const LAYOUT: &str = include_str!("../../../assets/layouts/mirage_bowl.ron");
 const HALBERD: &str = include_str!("../../../assets/vehicles/halberd_coupe.ron");
 
 fn grammar() -> world::Grammar {
     let mut g: world::Grammar = ron::from_str(GRAMMAR).expect("parse grammar");
-    g.lexicon = ron::from_str(LEXICON).expect("parse lexicon");
     g.validate().expect("validate grammar");
     g.landmarks = world::landmarks::BUILTIN
         .iter()

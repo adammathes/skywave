@@ -10,7 +10,6 @@ use alloc::vec::Vec;
 
 use crate::math::{sin_cos, PI, V2};
 use crate::mesh::{quad, tri, triangulate, Frame, Paint, WorldMesh};
-use crate::signs::letters::ribbon;
 
 /// The pictograms, in the order the grammar files and the preview sheet list them.
 #[repr(u8)]
@@ -1041,6 +1040,81 @@ pub fn neon_outline(
         });
     }
     m.triangle_count() - before
+}
+
+/// The quads of a polyline drawn `w` wide: mitered joins (the miter capped at twice the
+/// half width), square caps a half width past each end of an open line, and none on a
+/// closed one. Each quad is `[a_left, b_left, b_right, a_right]`.
+fn ribbon(line: &[[f32; 2]], w: f32, mut f: impl FnMut([[f32; 2]; 4])) {
+    let n = line.len();
+    if n < 2 {
+        return;
+    }
+    let closed = n > 2 && line[0] == line[n - 1];
+    let hw = w * 0.5;
+    let dir = |i: usize| unit([line[i + 1][0] - line[i][0], line[i + 1][1] - line[i][1]]);
+    let left = |d: [f32; 2]| [-d[1], d[0]];
+    // The offset at vertex `i`: (left side, right side).
+    let side = |i: usize| -> ([f32; 2], [f32; 2]) {
+        let p = line[i];
+        let (d0, d1) = if i == 0 {
+            if closed {
+                (dir(n - 2), dir(0))
+            } else {
+                let d = dir(0);
+                let q = [p[0] - d[0] * hw, p[1] - d[1] * hw];
+                let l = left(d);
+                return (
+                    [q[0] + l[0] * hw, q[1] + l[1] * hw],
+                    [q[0] - l[0] * hw, q[1] - l[1] * hw],
+                );
+            }
+        } else if i == n - 1 {
+            if closed {
+                (dir(n - 2), dir(0))
+            } else {
+                let d = dir(n - 2);
+                let q = [p[0] + d[0] * hw, p[1] + d[1] * hw];
+                let l = left(d);
+                return (
+                    [q[0] + l[0] * hw, q[1] + l[1] * hw],
+                    [q[0] - l[0] * hw, q[1] - l[1] * hw],
+                );
+            }
+        } else {
+            (dir(i - 1), dir(i))
+        };
+        let (l0, l1) = (left(d0), left(d1));
+        let m = [l0[0] + l1[0], l0[1] + l1[1]];
+        let ml = len(m);
+        let (m, k) = if ml < 1e-3 {
+            // Doubling back: square across.
+            (l0, hw)
+        } else {
+            let m = [m[0] / ml, m[1] / ml];
+            let c = (m[0] * l0[0] + m[1] * l0[1]).max(0.5);
+            (m, hw / c)
+        };
+        (
+            [p[0] + m[0] * k, p[1] + m[1] * k],
+            [p[0] - m[0] * k, p[1] - m[1] * k],
+        )
+    };
+    let mut a = side(0);
+    for i in 1..n {
+        let b = side(i);
+        f([a.0, b.0, b.1, a.1]);
+        a = b;
+    }
+}
+
+fn len(v: [f32; 2]) -> f32 {
+    crate::math::sqrt(v[0] * v[0] + v[1] * v[1])
+}
+
+fn unit(v: [f32; 2]) -> [f32; 2] {
+    let l = len(v).max(1e-9);
+    [v[0] / l, v[1] / l]
 }
 
 #[cfg(test)]

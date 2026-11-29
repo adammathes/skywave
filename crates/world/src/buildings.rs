@@ -278,14 +278,14 @@ pub struct BuildingPlan {
 /// What a terrain place's detailing adds to a building's street front.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Signage {
-    /// Seeds the invented names on its signs.
-    pub name_seed: u64,
+    /// Seeds its colors.
+    pub seed: u64,
     /// The awning over each run of storefronts ([`Awning`] as `u8`; the plain look's is
     /// striped).
     pub awning: u8,
     /// A strip mall's canopy ([`Awning::Mansard`] or else a flat canopy, as `u8`).
     pub canopy: u8,
-    /// Its signs are backlit boxes with dark letters rather than neon letters.
+    /// Its signs are backlit panels rather than dark boxes lit with neon.
     pub lit_box: bool,
     /// The shop is open late: the detailing lights the walk in front of it at night (its
     /// glass is not emissive: a big pane at a lit window's brightness reads as a white
@@ -296,9 +296,9 @@ pub struct Signage {
 }
 
 impl Signage {
-    /// Its sign bands carry names.
-    fn lettered(&self) -> bool {
-        self.fascia == Fascia::Lettered as u8
+    /// Its sign bands carry signs.
+    fn signed(&self) -> bool {
+        self.fascia == Fascia::Sign as u8
     }
 }
 
@@ -309,7 +309,7 @@ const KEY_SIGNAGE: u64 = 0x5349_474E;
 pub fn signage(seed: u64, index: u32, rules: &SignRules) -> Signage {
     let h = skywave_core::hash64(seed, &[KEY_SIGNAGE, u64::from(index)]);
     Signage {
-        name_seed: h,
+        seed: h,
         awning: rules.awning(h >> 8) as u8,
         canopy: rules.mall_canopy(h >> 40) as u8,
         lit_box: (h >> 16) & 255 < u64::from(rules.lit_box_256),
@@ -1203,7 +1203,7 @@ pub fn build_on(
     look.signage = plan.signage;
     if let Some(s) = plan.signage.filter(|s| s.fascia == Fascia::Mural as u8) {
         let colors = [pal.teal, pal.terracotta, pal.navy, pal.salmon, pal.mint];
-        let c = colors[((s.name_seed >> 56) % colors.len() as u64) as usize];
+        let c = colors[((s.seed >> 56) % colors.len() as u64) as usize];
         look.mural = Paint::new(c, Pattern::Paint);
     }
     let fp: Vec<V2> = b.footprint.iter().map(|&p| V2::from_array(p)).collect();
@@ -1314,24 +1314,15 @@ pub fn build_on(
     } else {
         roof_clutter(m, plan, &fp, &inner, &look, pal, &mut rng);
     }
-    if b.style == StyleTag::Motel && plan.signage.is_none_or(|s| s.lettered()) {
-        // The motel's name on the street side, over the parapet.
+    if b.style == StyleTag::Motel && plan.signage.is_none_or(|s| s.signed()) {
+        // The motel's sign on the street side, over the parapet.
         let i = plan.frontage;
         let (a, c) = (fp[i], fp[(i + 1) % n]);
         let len = (c - a).length();
         let f = Frame::upright(a.at(0.0), (c - a).normalize());
         let w = (len * 0.5).clamp(3.0, 9.0);
         let x0 = (len - w) * 0.5;
-        sign_band(
-            m,
-            &f,
-            x0,
-            x0 + w,
-            plan.top - 0.5,
-            plan.top + 0.9,
-            &look,
-            &mut rng,
-        );
+        sign_band(m, &f, x0, x0 + w, plan.top - 0.5, plan.top + 0.9, &look);
     }
 
     stats.triangles = (m.indices.len() - start) / 3;
@@ -2118,7 +2109,7 @@ fn facade(
         if k == 0 {
             if let Some(bp) = &fp.base {
                 let signs = b.usage != BuildingUse::Residential;
-                base_band(m, f, plan, fp, bp, y0, y1, look, rng, signs);
+                base_band(m, f, plan, fp, bp, y0, y1, look, signs);
                 continue;
             }
         }
@@ -2328,7 +2319,6 @@ fn base_band(
     y0: f32,
     y1: f32,
     look: &Look,
-    rng: &mut Rng,
     signs: bool,
 ) {
     let len = fp.len;
@@ -2390,7 +2380,7 @@ fn base_band(
                     storefront_awning(m, f, sx0, x1, y0, tt, look);
                 }
                 if signs && last && sy1 - sy0 > 0.35 {
-                    sign_band(m, f, sx0 + 0.1, x1 - 0.1, sy0, sy1, look, rng);
+                    sign_band(m, f, sx0 + 0.1, x1 - 0.1, sy0, sy1, look);
                 }
             }
             BayKind::Wall => rect(m, f, x0, y0, x1, y1, 0.0, false, wall_bay(look)),
@@ -2973,130 +2963,58 @@ fn awning(
     }
 }
 
-/// A sign box with a row of glowing letter blocks.
+/// A sign box across `x0..x1` × `y0..y1`: a dark box with a row of neon squares, or a
+/// backlit panel ([`Signage::lit_box`]); a plain band, a mural or nothing where the signage's
+/// fascia says so.
 #[allow(clippy::too_many_arguments)]
-fn sign_band(
-    m: &mut WorldMesh,
-    f: &Frame,
-    x0: f32,
-    x1: f32,
-    y0: f32,
-    y1: f32,
-    look: &Look,
-    rng: &mut Rng,
-) {
+fn sign_band(m: &mut WorldMesh, f: &Frame, x0: f32, x1: f32, y0: f32, y1: f32, look: &Look) {
     if x1 - x0 < 1.5 {
         return;
     }
     let depth = 0.14;
+    let sides = face::ALL & !face::NEG_Z;
+    let mut lit_box = false;
     if let Some(s) = look.signage {
         match s.fascia {
             k if k == Fascia::Bare as u8 => return,
             k if k == Fascia::Band as u8 => {
-                let sides = face::ALL & !face::NEG_Z;
                 return boxf(m, f, [x0, y0, 0.0], [x1, y1, 0.08], sides, look.trim);
             }
             k if k == Fascia::Mural as u8 => {
                 return rect(m, f, x0, y0, x1, y1, 0.01, false, look.mural);
             }
-            _ => {}
-        }
-        if named_sign(m, f, x0, x1, y0, y1, depth, look, s) {
-            return;
+            _ => lit_box = s.lit_box,
         }
     }
-    boxf(
-        m,
-        f,
-        [x0, y0, 0.0],
-        [x1, y1, depth],
-        face::ALL & !face::NEG_Z,
-        look.sign,
-    );
-    // Letters: blocks of varying width covering ~60% of the sign, centered.
-    let h = y1 - y0;
-    let (ly0, ly1) = (y0 + h * 0.28, y1 - h * 0.28);
-    let lh = ly1 - ly0;
-    let target = (x1 - x0) * 0.55;
-    let mut widths: Vec<f32> = Vec::new();
-    let mut total = 0.0;
-    while total < target && widths.len() < 18 {
-        // Mostly letter-sized blocks, now and then a word gap.
-        let w = if widths.len() > 2 && rng.range(0, 6) == 0 {
-            -lh * 0.5
-        } else {
-            lh * rng.range_f32(0.45, 0.8)
-        };
-        widths.push(w);
-        total += w.abs() + lh * 0.22;
-    }
-    let mut x = (x0 + x1 - total) * 0.5;
-    let neon = Paint::new(look.neon, Pattern::Plain).glowing(look.neon, Glow::Neon);
-    for w in widths {
-        if w > 0.0 {
-            rect(m, f, x, ly0, x + w, ly1, depth + 0.01, false, neon);
-        }
-        x += w.abs() + lh * 0.22;
-    }
-}
-
-/// A sign box lettered with an invented name: neon letters on a dark box, or dark letters
-/// on a backlit one. False (nothing drawn) when no name fits.
-#[allow(clippy::too_many_arguments)]
-fn named_sign(
-    m: &mut WorldMesh,
-    f: &Frame,
-    x0: f32,
-    x1: f32,
-    y0: f32,
-    y1: f32,
-    depth: f32,
-    look: &Look,
-    s: Signage,
-) -> bool {
-    let h = y1 - y0;
-    let px = (h * 0.56 / 5.0).min(0.15);
-    let max = ((x1 - x0 - 0.3) / (4.0 * px)) as usize;
-    // Each sign of a building its own name, keyed by where it starts along the wall.
-    let key = skywave_core::mix64(s.name_seed ^ u64::from(x0.to_bits()));
-    let name = crate::signs::business_name(key, max.min(18));
-    if name.is_empty() {
-        return false;
-    }
-    let (box_paint, ink) = if s.lit_box {
+    boxf(m, f, [x0, y0, 0.0], [x1, y1, depth], sides, look.sign);
+    if lit_box {
         let face = shade(mix(look.neon, [255, 244, 214], 190), 140);
         let lit = Paint::new(face, Pattern::Plain).glowing(face, Glow::Neon);
-        (lit, Paint::new(shade(look.sign.rgb(), 120), Pattern::Plain))
+        let (a, b, c, d) = (x0 + 0.06, x1 - 0.06, y0 + 0.06, y1 - 0.06);
+        rect(m, f, a, c, b, d, depth + 0.005, false, lit);
     } else {
+        // A row of neon squares along its middle, close enough to light as one sign
+        // (`detail::neon_clusters`).
         let neon = Paint::new(look.neon, Pattern::Plain).glowing(look.neon, Glow::Neon);
-        (look.sign, neon)
-    };
-    boxf(
-        m,
-        f,
-        [x0, y0, 0.0],
-        [x1, y1, depth],
-        face::ALL & !face::NEG_Z,
-        look.sign,
-    );
-    if s.lit_box {
-        rect(
-            m,
-            f,
-            x0 + 0.06,
-            y0 + 0.06,
-            x1 - 0.06,
-            y1 - 0.06,
-            depth + 0.005,
-            false,
-            box_paint,
-        );
+        let d = ((y1 - y0) * 0.3).min(0.3);
+        let n = ((x1 - x0) * 0.7 / (2.0 * d)) as u32;
+        let cy = (y0 + y1) * 0.5;
+        let mut x = (x0 + x1) * 0.5 - (n as f32 - 0.5) * d;
+        for _ in 0..n {
+            rect(
+                m,
+                f,
+                x,
+                cy - 0.5 * d,
+                x + d,
+                cy + 0.5 * d,
+                depth + 0.01,
+                false,
+                neon,
+            );
+            x += 2.0 * d;
+        }
     }
-    let w = crate::signs::text_width(&name) as f32 * px;
-    let lx = (x0 + x1 - w) * 0.5;
-    let ly = (y0 + y1) * 0.5 - 2.5 * px;
-    crate::props::letters(m, f, &name, lx, ly, px, depth + 0.012, false, ink);
-    true
 }
 
 /// A strip mall's mansard canopy: tall `(min, max)` and projecting `(min, max)`, m
@@ -3141,9 +3059,9 @@ fn strip_mall_front(
         let neon = choose(rng, &pal.neon());
         let unit_look = Look { neon, ..*look };
         storefront_unit(m, &sub, unit, y0, canopy_y, &unit_look, rng);
-        let lettered = look.signage.is_none_or(|s| s.lettered());
-        if mansard && h > 0.8 && lettered {
-            // Letters on the mansard's shingled face: a frame whose y runs up the slope.
+        let signed = look.signage.is_none_or(|s| s.signed());
+        if mansard && h > 0.8 && signed {
+            // A sign on the mansard's shingled face: a frame whose y runs up the slope.
             let (rise, run) = (h - 0.25, 0.6 * h);
             let along = f.y * rise - f.z * run;
             let up = along.normalize();
@@ -3162,7 +3080,6 @@ fn strip_mall_front(
                 0.08,
                 slope - 0.08,
                 &unit_look,
-                rng,
             );
         } else if !mansard {
             // Sign on the fascia above the canopy.
@@ -3174,7 +3091,6 @@ fn strip_mall_front(
                 canopy_y + 0.55,
                 (canopy_y + 1.35).min(plan.top - 0.3),
                 &unit_look,
-                rng,
             );
         }
     }
@@ -4412,12 +4328,12 @@ mod tests {
     /// Signage with awning `awning`, strip-mall canopy `canopy`, open late.
     fn lit_shop(awning: Awning, canopy: Awning) -> Signage {
         Signage {
-            name_seed: 7,
+            seed: 7,
             awning: awning as u8,
             canopy: canopy as u8,
             lit_box: false,
             shop_lit: true,
-            fascia: Fascia::Lettered as u8,
+            fascia: Fascia::Sign as u8,
         }
     }
 
@@ -4482,7 +4398,7 @@ mod tests {
     }
 
     #[test]
-    fn only_lettered_fascias_glow() {
+    fn only_sign_fascias_glow() {
         let g = crate::grammar::basin_01();
         let pal = Palette::sodium_night();
         let fronts = [
@@ -4495,7 +4411,7 @@ mod tests {
         ];
         for b in &fronts {
             for canopy in [Awning::Mansard, Awning::Canopy] {
-                let mut lettered = 0;
+                let mut signed = 0;
                 for fascia in 0..4u8 {
                     let mut glow = 0;
                     for pick in 0..8u32 {
@@ -4509,13 +4425,13 @@ mod tests {
                         let neon = m.vertices.iter();
                         glow += neon.filter(|v| v.emissive[3] == Glow::Neon as u8).count();
                     }
-                    if fascia == Fascia::Lettered as u8 {
-                        lettered = glow;
+                    if fascia == Fascia::Sign as u8 {
+                        signed = glow;
                     } else {
                         assert_eq!(glow, 0, "{:?} {canopy:?} {fascia}", b.style);
                     }
                 }
-                assert!(lettered > 0, "{:?} {canopy:?}", b.style);
+                assert!(signed > 0, "{:?} {canopy:?}", b.style);
             }
         }
     }

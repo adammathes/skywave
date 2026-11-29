@@ -2,8 +2,7 @@
 //! built at load from its seed and its scenario's region template (and authored layout, if
 //! it has one), or the landmark gallery. A scenario names its facade grammar
 //! ([`grammar_of`]; the test town uses the first scenario's, [`grammar`]); every grammar
-//! letters its shop signs from one lexicon and carries the landmark kits
-//! ([`builtin::landmarks`]).
+//! carries the landmark kits ([`builtin::landmarks`]).
 //!
 //! A release build bakes each world's place for [`builtin::BAKED_SEED`] at build time
 //! (`build.rs`), so the default start decodes it instead of generating it; any other seed,
@@ -68,8 +67,7 @@ pub fn palette_of(s: &Scenario) -> Palette {
 pub fn grammar() -> &'static Grammar {
     static GRAMMAR: OnceLock<Grammar> = OnceLock::new();
     GRAMMAR.get_or_init(|| {
-        builtin::load_grammar(builtin::CALIFORNIA_COAST_80S, builtin::LEXICON)
-            .expect("the built-in grammar")
+        builtin::load_grammar(builtin::CALIFORNIA_COAST_80S).expect("the built-in grammar")
     })
 }
 
@@ -80,7 +78,7 @@ pub fn grammar_of(s: &Scenario) -> &'static Grammar {
     let all = GRAMMARS_PARSED.get_or_init(|| {
         GRAMMARS
             .iter()
-            .map(|(_, text)| builtin::load_builtin_grammar(text).expect("the built-in grammars"))
+            .map(|(_, text)| builtin::load_grammar(text).expect("the built-in grammars"))
             .collect()
     });
     GRAMMARS
@@ -163,8 +161,8 @@ pub fn build_in(key: PlaceKey, seed: Seed, s: &Scenario) -> Result<Place, String
 mod tests {
     use super::*;
     use crate::builtin::{
-        grammar_text, landmarks, load_builtin_grammar, load_grammar, parse_kit, region_text,
-        CALIFORNIA_COAST_80S, LANDMARKS, LEXICON, SOCAL_BASIN_2001,
+        grammar_text, landmarks, load_grammar, parse_kit, region_text, CALIFORNIA_COAST_80S,
+        LANDMARKS, SOCAL_BASIN_2001,
     };
 
     /// A plan made afresh from the finished place (a baked load) builds as the plan its
@@ -195,29 +193,22 @@ mod tests {
 
     #[test]
     fn the_built_in_grammar_loads_and_round_trips() {
-        let g = load_grammar(CALIFORNIA_COAST_80S, LEXICON).unwrap();
+        let g = load_grammar(CALIFORNIA_COAST_80S).unwrap();
         assert_eq!(g.template, "california_coast");
         assert_eq!(g.era, place::Era::Eighties);
         assert_eq!(&g, grammar());
         let text = ron::ser::to_string(&g).unwrap();
-        assert_eq!(load_grammar(&text, LEXICON).unwrap(), g);
+        assert_eq!(load_grammar(&text).unwrap(), g);
     }
 
     #[test]
-    fn the_basin_grammar_loads_with_its_own_lexicon() {
-        let g = load_builtin_grammar(SOCAL_BASIN_2001).unwrap();
+    fn the_basin_grammar_loads() {
+        let g = load_grammar(SOCAL_BASIN_2001).unwrap();
         assert_eq!(g.template, "socal_basin");
         assert_eq!(g.era, place::Era::Aughts);
-        assert_eq!(g.lexicon.id, "us_basin");
         assert!(g.street.bus_stop_m > 0.0 && !g.signs.fascias.is_empty());
-        // The coast's lexicon is not the basin's: it lacks its trades.
-        assert!(load_grammar(SOCAL_BASIN_2001, LEXICON).is_err());
         let text = ron::ser::to_string(&g).unwrap();
-        assert_eq!(load_builtin_grammar(&text).unwrap(), g);
-        assert_eq!(
-            load_builtin_grammar(CALIFORNIA_COAST_80S).unwrap(),
-            *grammar()
-        );
+        assert_eq!(load_grammar(&text).unwrap(), g);
     }
 
     #[test]
@@ -273,18 +264,12 @@ mod tests {
 
     #[test]
     fn broken_grammars_are_refused() {
-        assert!(load_grammar("Grammar(", LEXICON).is_err());
-        assert!(load_grammar(CALIFORNIA_COAST_80S, "Lexicon(").is_err());
+        assert!(load_grammar("Grammar(").is_err());
         let mut g = grammar().clone();
         g.styles.clear();
         let text = ron::ser::to_string(&g).unwrap();
-        let err = load_grammar(&text, LEXICON).unwrap_err();
+        let err = load_grammar(&text).unwrap_err();
         assert!(err.contains("StuccoBox"), "{err}");
-        let mut lex = grammar().lexicon.clone();
-        lex.id = "elsewhere".into();
-        let lex = ron::ser::to_string(&lex).unwrap();
-        let err = load_grammar(CALIFORNIA_COAST_80S, &lex).unwrap_err();
-        assert!(err.contains("us_roadside"), "{err}");
     }
 
     /// Faults the map audit (`world::audit`) still finds in each world, seed 1. A world's

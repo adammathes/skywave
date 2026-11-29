@@ -50,7 +50,7 @@
       "tone": "Kitsch",
       "variants": [
         {
-          "about": "A white stand with a red band and a yellow pinstripe, BURGERS in lights on the band, a burger 6 m across on its roof, a pole sign by the street and two palms behind.",
+          "about": "A white stand with a red band and a yellow pinstripe, a burger 6 m across on its roof, a pole sign by the street and two palms behind.",
           "letter": "A",
           "name": "Burger on the roof"
         }
@@ -199,7 +199,7 @@
           "name": "Clock tower"
         },
         {
-          "about": "A pale stepped tower of the 1930s rising out of a wide base, glass between its piers, CITY HALL in bronze over the doors, a beacon on top.",
+          "about": "A pale stepped tower of the 1930s rising out of a wide base, glass between its piers, a beacon on top.",
           "letter": "C",
           "name": "Moderne tower"
         }
@@ -1138,17 +1138,17 @@
       "tone": "Grounded",
       "variants": [
         {
-          "about": "A cream terra-cotta front between gold piers, a red blade lettered THEATRE in neon, the marquee ringed with bulbs.",
+          "about": "A cream terra-cotta front between gold piers, a red blade, the marquee ringed with bulbs.",
           "letter": "A",
           "name": "Deco palace"
         },
         {
-          "about": "A white streamline front with rounded corners and teal speed lines, a pylon lettered CINEMA rising out of it, a rounded marquee.",
+          "about": "A white streamline front with rounded corners and teal speed lines, a pylon rising out of it, a rounded marquee.",
           "letter": "B",
           "name": "Moderne pylon"
         },
         {
-          "about": "A peach stucco front with a tile-roofed corner tower, a navy blade lettered PALACE in red neon, the marquee ringed with bulbs.",
+          "about": "A peach stucco front with a tile-roofed corner tower, a navy blade, the marquee ringed with bulbs.",
           "letter": "C",
           "name": "Spanish revival"
         }

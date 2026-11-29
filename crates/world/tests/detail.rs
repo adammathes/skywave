@@ -426,10 +426,10 @@ fn lights_are_the_lamps_signs_and_shops() {
 /// with `cargo test -p world --test detail -- --nocapture` (it prints the table), check the
 /// coast screenshots, and commit the new values in their own commit saying why they moved.
 const GOLDEN: [u64; 4] = [
-    0xD48F_A0FF_5B65_518A,
-    0x2FEE_1627_1C75_317F,
-    0xDCA0_5048_9274_EEBF,
-    0x0765_954E_A92A_BB62,
+    0xE03C_1D47_C87C_719D,
+    0x580B_25DB_93C5_FA29,
+    0x3702_E367_16D3_E7D8,
+    0x7DAC_0292_41B8_08A6,
 ];
 
 /// The detail is deterministic, valid and pinned.
