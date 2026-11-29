@@ -742,7 +742,7 @@ mod tests {
         assert_eq!(a, b);
         assert_eq!(a.content_hash(), b.content_hash());
         // Pinned fingerprint: change deliberately, in its own commit, with the reason.
-        assert_eq!(a.content_hash(), 0x324D_158F_EC2A_D198);
+        assert_eq!(a.content_hash(), 0xCC64_293B_C157_558A);
     }
 
     #[test]

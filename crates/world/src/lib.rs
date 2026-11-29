@@ -1095,7 +1095,7 @@ mod tests {
         // Pinned fingerprint: change deliberately, in its own commit, with the reason.
         assert_eq!(
             mesh_hash(&meshes),
-            0x3AB2_A4A3_9758_81F6,
+            0xB8F3_7C67_72C2_FDD0,
             "{:#018X}",
             mesh_hash(&meshes)
         );

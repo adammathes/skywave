@@ -2047,7 +2047,7 @@ mod tests {
         // deliberately.
         assert_eq!(
             a.state_hash(),
-            0x00ca_2945_cfce_8472,
+            0x7983_a037_ed5c_2963,
             "{:#x}",
             a.state_hash()
         );

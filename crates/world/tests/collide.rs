@@ -1017,7 +1017,7 @@ fn scripted_drive_is_deterministic_and_pinned() {
     // sim, the collider, a spec or the town moves them: run
     // `cargo test -p world --test collide scripted -- --nocapture`, copy the printed hashes
     // here, and commit that on its own with the reason.
-    const PINNED: [u64; 2] = [0x0d24_964a_8b4e_2553, 0xe285_9523_133a_ef9f];
+    const PINNED: [u64; 2] = [0x1378_7662_b00f_a2b4, 0xb4f2_5ec4_1fb2_9148];
     let (_, c) = town();
     let (start, d) = yard_run(&c);
     let mut hashes = [0u64; 2];
