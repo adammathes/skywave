@@ -676,8 +676,8 @@ pub enum PropKind {
     Hydrant,
     /// A curbside mailbox on a post, its door toward the facing.
     Mailbox,
-    /// A street-name post (two crossed blades) at a junction; `text_seed` names the
-    /// streets.
+    /// A street-name post (two crossed blades) at a junction; `text_seed` keys the two
+    /// streets it stands at (the world's `signs::street_key`), the post's seed.
     Sign {
         text_seed: u64,
     },
@@ -765,13 +765,13 @@ pub enum PropKind {
     ChainLink {
         len_dm: u16,
     },
-    /// A car crew's three-bay garage with a lit sign lettered from the lexicon by
-    /// `name_seed`; `pos` at the middle of its front, facing: out of its open bays.
+    /// A car crew's three-bay garage with a lit sign over its bays, seeded by `name_seed`;
+    /// `pos` at the middle of its front, facing: out of its open bays.
     CrewGarage {
         name_seed: u64,
     },
-    /// A walk-up taco stand with a lit menu and sign lettered from the lexicon by
-    /// `name_seed`; facing: out of its serving window.
+    /// A walk-up taco stand with a lit menu and sign, seeded by `name_seed`; facing: out of
+    /// its serving window.
     TacoStand {
         name_seed: u64,
     },

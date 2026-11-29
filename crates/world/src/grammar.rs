@@ -19,8 +19,6 @@ use core::fmt;
 
 use place::{BuildingUse, Era, StyleTag, ZoneId};
 
-use crate::signs::letters::LetterStyle;
-use crate::signs::lexicon::{Form, Lexicon, LexiconError};
 use crate::signs::pictogram::Pictogram;
 use crate::template::{CountRange, Range};
 
@@ -57,10 +55,6 @@ pub struct Grammar {
     /// of the billboards (none and the old ad faces when the file says nothing).
     #[cfg_attr(feature = "serde", serde(default))]
     pub street: StreetDress,
-    /// The words `signs.lexicon` names (`assets/grammar/lexicon.ron`), parsed beside the
-    /// grammar and attached by its loader; not part of the grammar file.
-    #[cfg_attr(feature = "serde", serde(skip))]
-    pub lexicon: Lexicon,
     /// The landmark kits (`assets/landmarks/*.ron`, in file-name order), parsed beside the
     /// grammar and attached by its loader; a [`place::PropKind::Landmark`]'s `kit` indexes
     /// them. Not part of the grammar file.
@@ -429,23 +423,13 @@ pub struct SignRules {
     /// The canopy along a strip mall's front, the same way (`Mansard` or `Canopy`; any
     /// other kind is drawn as `Canopy`).
     pub mall_canopies: Vec<(Awning, u32)>,
-    /// Signs that are backlit boxes rather than neon letters.
+    /// Signs that are backlit panels rather than dark boxes lit with neon.
     pub lit_box_256: u32,
     /// Shops open late.
     pub shop_lit_256: u32,
-    /// The id of the lexicon the wordmarks draw their words from.
-    pub lexicon: String,
     /// What the shops with signs sell, with integer weights, and how each is pictured.
     pub trades: Vec<TradeRule>,
-    /// Wordmark forms with integer weights.
-    pub forms: Vec<(Form, u32)>,
-    /// Lettering styles with integer weights.
-    pub wordmarks: Vec<(LetterStyle, u32)>,
-    /// Signs that carry a secondary line (from their trade's `lines`).
-    pub line_256: u32,
-    /// No two signs closer than this share a wordmark or a name, m.
-    pub name_radius: f32,
-    /// What a building's sign bands carry, with integer weights; empty: lettered, every
+    /// What a building's sign bands carry, with integer weights; empty: a sign, every
     /// one.
     #[cfg_attr(feature = "serde", serde(default))]
     pub fascias: Vec<(Fascia, u32)>,
@@ -457,8 +441,8 @@ pub struct SignRules {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 pub enum Fascia {
-    /// An invented name, in neon letters or on a backlit box.
-    Lettered = 0,
+    /// A sign box: a backlit panel, or a dark box with a row of neon squares.
+    Sign = 0,
     /// Nothing: the wall runs up past the transoms.
     Bare = 1,
     /// A plain fascia in the trim's color.
@@ -484,7 +468,7 @@ pub struct StreetDress {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 pub enum Face {
-    /// The invented ad: a ground, a band and a syllable name.
+    /// The plain ad: a ground and a band.
     Ad,
     /// Lit and blank: a space for rent.
     Blank,
@@ -504,26 +488,11 @@ impl StreetDress {
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 #[cfg_attr(feature = "serde", serde(deny_unknown_fields))]
 pub struct TradeRule {
-    /// A word of the lexicon's `trades`.
+    /// What it sells (a label for the file's readers; no sign says it).
     pub trade: String,
     pub weight: u32,
-    /// Its pictograms with integer weights; empty for wordmark-only signs.
+    /// Its pictograms with integer weights; empty: a plain sign.
     pub pictograms: Vec<(Pictogram, u32)>,
-    /// Its secondary lines with integer weights.
-    pub lines: Vec<(Line, u32)>,
-    /// Descriptors it never takes: pairs that would name a well-known business.
-    #[cfg_attr(feature = "serde", serde(default))]
-    pub descriptors_out: Vec<String>,
-}
-
-/// A secondary line.
-#[derive(Clone, Debug, PartialEq, Eq)]
-#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
-pub enum Line {
-    /// A word of the lexicon's `lines`.
-    Word(String),
-    /// `SINCE` and a year before the era.
-    Since,
 }
 
 impl SignRules {
@@ -539,7 +508,7 @@ impl SignRules {
 
     /// The fascia `r` picks.
     pub fn fascia(&self, r: u64) -> Fascia {
-        draw(&self.fascias, r, Fascia::Lettered)
+        draw(&self.fascias, r, Fascia::Sign)
     }
 }
 
@@ -653,14 +622,6 @@ pub enum GrammarError {
         style: Option<StyleTag>,
         field: &'static str,
     },
-    /// The attached lexicon is broken.
-    Lexicon(LexiconError),
-    /// `signs.lexicon` is not the attached lexicon's id, or a sign rule names a word the
-    /// lexicon lacks.
-    Word {
-        field: &'static str,
-        word: String,
-    },
 }
 
 impl fmt::Display for GrammarError {
@@ -675,10 +636,6 @@ impl fmt::Display for GrammarError {
                 field,
             } => write!(f, "{s:?}: {field} is invalid"),
             GrammarError::Bad { style: None, field } => write!(f, "{field} is invalid"),
-            GrammarError::Lexicon(e) => write!(f, "lexicon: {e}"),
-            GrammarError::Word { field, word } => {
-                write!(f, "{field}: {word:?} is not in the lexicon")
-            }
         }
     }
 }
@@ -744,53 +701,12 @@ impl Grammar {
         if !st.faces.is_empty() && st.faces.iter().map(|&(_, w)| u64::from(w)).sum::<u64>() == 0 {
             return Err(bad("street.faces"));
         }
-        self.lexicon.validate().map_err(GrammarError::Lexicon)?;
-        let word = |field, word: &str| GrammarError::Word {
-            field,
-            word: word.into(),
-        };
-        if s.lexicon != self.lexicon.id {
-            return Err(word("signs.lexicon", &s.lexicon));
-        }
-        if s.trades.iter().map(|t| t.weight).sum::<u32>() == 0 {
-            return Err(bad("signs.trades"));
-        }
-        for t in &s.trades {
-            if !self.lexicon.trades.contains(&t.trade) {
-                return Err(word("signs.trades", &t.trade));
-            }
-            if t.pictograms.iter().any(|p| p.1 == 0) || t.lines.iter().any(|l| l.1 == 0) {
-                return Err(bad("signs.trades"));
-            }
-            if let Some(d) = t
-                .descriptors_out
+        if s.trades.iter().map(|t| t.weight).sum::<u32>() == 0
+            || s.trades
                 .iter()
-                .find(|d| !self.lexicon.descriptors.contains(d))
-            {
-                return Err(word("signs.trades.descriptors_out", d));
-            }
-            if t.descriptors_out.len() >= self.lexicon.descriptors.len() {
-                return Err(bad("signs.trades"));
-            }
-            for (l, _) in &t.lines {
-                if let Line::Word(w) = l {
-                    if !self.lexicon.lines.contains(w) {
-                        return Err(word("signs.trades.lines", w));
-                    }
-                }
-            }
-        }
-        if s.forms.iter().map(|f| f.1).sum::<u32>() == 0 {
-            return Err(bad("signs.forms"));
-        }
-        if s.wordmarks.iter().map(|w| w.1).sum::<u32>() == 0 {
-            return Err(bad("signs.wordmarks"));
-        }
-        if s.line_256 > 256 {
-            return Err(bad("signs.line_256"));
-        }
-        if !s.name_radius.is_finite() || s.name_radius < 0.0 {
-            return Err(bad("signs.name_radius"));
+                .any(|t| t.pictograms.iter().any(|p| p.1 == 0))
+        {
+            return Err(bad("signs.trades"));
         }
         let l = &self.lots;
         for (ok, field) in [
@@ -920,34 +836,18 @@ fn range(r: Range) -> bool {
     r.0.is_finite() && r.1.is_finite() && r.0 >= 0.0 && r.0 <= r.1
 }
 
-/// The shipped 2001 basin grammar with its lexicon, for this crate's tests.
+/// The shipped 2001 basin grammar, for this crate's tests.
 #[cfg(test)]
 pub(crate) fn basin_01() -> Grammar {
     let text = include_str!("../../../assets/grammar/socal_basin_2001.ron");
-    let mut g: Grammar = ron::from_str(text).expect("parse");
-    let lexicon = include_str!("../../../assets/grammar/lexicon_2001.ron");
-    g.lexicon = ron::from_str(lexicon).expect("parse lexicon");
-    g
+    ron::from_str(text).expect("parse")
 }
 
-/// The shipped 1994 Lake City grammar with its lexicon, for this crate's tests.
-#[cfg(test)]
-pub(crate) fn lake_94() -> Grammar {
-    let text = include_str!("../../../assets/grammar/great_lakes_90s.ron");
-    let mut g: Grammar = ron::from_str(text).expect("parse");
-    let lexicon = include_str!("../../../assets/grammar/lexicon_1994.ron");
-    g.lexicon = ron::from_str(lexicon).expect("parse lexicon");
-    g
-}
-
-/// The shipped coast grammar with its lexicon, for this crate's tests.
+/// The shipped coast grammar, for this crate's tests.
 #[cfg(test)]
 pub(crate) fn coast_80s() -> Grammar {
     let text = include_str!("../../../assets/grammar/california_coast_80s.ron");
-    let mut g: Grammar = ron::from_str(text).expect("parse");
-    let lexicon = include_str!("../../../assets/grammar/lexicon.ron");
-    g.lexicon = ron::from_str(lexicon).expect("parse lexicon");
-    g
+    ron::from_str(text).expect("parse")
 }
 
 #[cfg(test)]
@@ -960,7 +860,6 @@ mod tests {
         let g = basin_01();
         assert_eq!(g.validate(), Ok(()));
         assert_eq!((g.era, g.template.as_str()), (Era::Aughts, "socal_basin"));
-        assert_eq!(g.signs.lexicon, "us_basin");
         assert!(
             g.signs.lit_box_256 > coast_80s().signs.lit_box_256,
             "backlit boxes lead"
@@ -968,17 +867,17 @@ mod tests {
         assert!(g.street.bus_stop_m > 0.0);
         assert!(
             !g.street.faces.iter().any(|&(f, _)| f == Face::Ad),
-            "no lettered ads"
+            "no plain ads"
         );
-        // Its buildings carry no names: the blade signs and the landmarks do.
-        assert!((0..256).all(|r| g.signs.fascia(r) != Fascia::Lettered));
+        // Its buildings carry no signs on their bands: the blade signs and the landmarks do.
+        assert!((0..256).all(|r| g.signs.fascia(r) != Fascia::Sign));
         // The coast's says nothing of either, so it keeps what it had.
         let c = coast_80s();
         assert_eq!(
             (c.signs.fascias.clone(), c.street.clone()),
             (Vec::new(), StreetDress::default())
         );
-        assert_eq!(c.signs.fascia(7), Fascia::Lettered);
+        assert_eq!(c.signs.fascia(7), Fascia::Sign);
         let mut bad = g.clone();
         bad.street.bus_stop_m = 10.0;
         assert!(bad.validate().is_err());
@@ -1268,16 +1167,8 @@ mod tests {
         let g = coast_80s();
         let text =
             ron::ser::to_string_pretty(&g, ron::ser::PrettyConfig::default()).expect("serialize");
-        let mut back: Grammar = ron::from_str(&text).expect("parse back");
-        // The lexicon is a file of its own.
-        assert_eq!(back.lexicon, Lexicon::default());
-        back.lexicon = g.lexicon.clone();
+        let back: Grammar = ron::from_str(&text).expect("parse back");
         assert_eq!(back, g);
-        let lex = ron::ser::to_string_pretty(&g.lexicon, Default::default()).expect("serialize");
-        assert_eq!(
-            ron::from_str::<Lexicon>(&lex).expect("parse back"),
-            g.lexicon
-        );
     }
 
     #[test]
@@ -1396,13 +1287,7 @@ mod tests {
         g.lots.occupancy[0].1[12] = 101;
         assert!(g.validate().is_err());
         let mut g = coast_80s();
-        g.signs.trades[0].trade = "WIDGETS".into();
-        assert!(matches!(g.validate(), Err(GrammarError::Word { .. })));
-        let mut g = coast_80s();
-        g.signs.lexicon = "elsewhere".into();
-        assert!(matches!(g.validate(), Err(GrammarError::Word { .. })));
-        let mut g = coast_80s();
-        g.lexicon.trades.clear();
-        assert!(matches!(g.validate(), Err(GrammarError::Lexicon(_))));
+        g.signs.trades.clear();
+        assert!(g.validate().is_err());
     }
 }

@@ -21,14 +21,11 @@ use common::*;
 use world::{resolve, WorldCollider};
 
 const GRAMMAR: &str = include_str!("../../../assets/grammar/california_coast_80s.ron");
-const LEXICON: &str = include_str!("../../../assets/grammar/lexicon.ron");
 const GANNET: &str = include_str!("../../../assets/vehicles/gannet_gt.ron");
 const STEPS_PER_S: usize = 120;
 
 fn grammar() -> world::Grammar {
-    let mut g: world::Grammar = ron::from_str(GRAMMAR).expect("parse grammar");
-    g.lexicon = ron::from_str(LEXICON).expect("parse lexicon");
-    g
+    ron::from_str(GRAMMAR).expect("parse grammar")
 }
 
 /// `place` with its network (the lots' curb cuts in it) and its lots.

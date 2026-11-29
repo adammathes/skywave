@@ -14,13 +14,11 @@ use world::template::RegionTemplate;
 
 const BASIN: &str = include_str!("../../../assets/regions/socal_bowl.ron");
 const GRAMMAR: &str = include_str!("../../../assets/grammar/socal_basin_2001.ron");
-const LEXICON: &str = include_str!("../../../assets/grammar/lexicon_2001.ron");
 
 fn basin(seed: u64) -> Place {
     let t: RegionTemplate = ron::from_str(BASIN).expect("parse");
     t.validate().expect("validate");
     let mut g: world::Grammar = ron::from_str(GRAMMAR).expect("grammar");
-    g.lexicon = ron::from_str(LEXICON).expect("lexicon");
     g.landmarks = world::landmarks::BUILTIN
         .iter()
         .map(|(_, text)| ron::from_str(text).expect("parse landmark kit"))

@@ -17,12 +17,9 @@ mod common;
 use common::*;
 
 const GRAMMAR: &str = include_str!("../../../assets/grammar/california_coast_80s.ron");
-const LEXICON: &str = include_str!("../../../assets/grammar/lexicon.ron");
 
 fn grammar() -> world::Grammar {
-    let mut g: world::Grammar = ron::from_str(GRAMMAR).expect("parse grammar");
-    g.lexicon = ron::from_str(LEXICON).expect("parse lexicon");
-    g
+    ron::from_str(GRAMMAR).expect("parse grammar")
 }
 
 fn area(poly: &[[f32; 2]]) -> f64 {

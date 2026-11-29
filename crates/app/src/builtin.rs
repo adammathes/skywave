@@ -1,5 +1,5 @@
 //! The game's built-in content as text, and the pure parsers that check it: region
-//! templates, facade grammars, sign lexicons, landmark kits and scenarios. It knows nothing
+//! templates, facade grammars, landmark kits and scenarios. It knows nothing
 //! else of the app, so the build script (`build.rs`) compiles it too, to bake each world's
 //! place at build time ([`crate::places`]).
 
@@ -26,21 +26,10 @@ pub const CALIFORNIA_COAST_80S: &str =
 pub const SOCAL_BASIN_2001: &str = include_str!("../../../assets/grammar/socal_basin_2001.ron");
 pub const BAY_AREA_2005: &str = include_str!("../../../assets/grammar/bay_area_2005.ron");
 pub const GREAT_LAKES_90S: &str = include_str!("../../../assets/grammar/great_lakes_90s.ron");
-pub const LEXICON: &str = include_str!("../../../assets/grammar/lexicon.ron");
-pub const LEXICON_2001: &str = include_str!("../../../assets/grammar/lexicon_2001.ron");
-pub const LEXICON_1994: &str = include_str!("../../../assets/grammar/lexicon_1994.ron");
 
 /// The landmark kits compiled into the game: a `place::PropKind::Landmark`'s `kit` is an
 /// index into this list.
 pub const LANDMARKS: [(&str, &str); 10] = world::landmarks::BUILTIN;
-
-/// The sign lexicons compiled into the game, as `(id, RON text)`: a grammar's
-/// `signs.lexicon` names its own.
-pub const LEXICONS: [(&str, &str); 3] = [
-    ("us_roadside", LEXICON),
-    ("us_basin", LEXICON_2001),
-    ("us_lake", LEXICON_1994),
-];
 
 /// The region templates compiled into the game, as `(id, RON text)`.
 pub const REGIONS: [(&str, &str); 4] = [
@@ -120,25 +109,13 @@ pub fn landmarks() -> &'static [Kit] {
     })
 }
 
-/// Parses a facade grammar (`assets/grammar/*.ron`) and the sign lexicon it names
-/// (`assets/grammar/lexicon.ron`), attaches the lexicon and validates both.
-pub fn load_grammar(text: &str, lexicon: &str) -> Result<Grammar, String> {
+/// Parses a facade grammar (`assets/grammar/*.ron`), validates it and attaches the
+/// landmark kits.
+pub fn load_grammar(text: &str) -> Result<Grammar, String> {
     let mut g: Grammar = ron::from_str(text).map_err(|e| format!("grammar: {e}"))?;
-    g.lexicon = ron::from_str(lexicon).map_err(|e| format!("lexicon: {e}"))?;
     g.validate().map_err(|e| format!("grammar: {e}"))?;
     g.landmarks = landmarks().to_vec();
     Ok(g)
-}
-
-/// [`load_grammar`] with the built-in lexicon the grammar names (the coast's when it names
-/// none that is built in, which validation then refuses).
-pub fn load_builtin_grammar(text: &str) -> Result<Grammar, String> {
-    let g: Grammar = ron::from_str(text).map_err(|e| format!("grammar: {e}"))?;
-    let lexicon = LEXICONS
-        .iter()
-        .find(|(id, _)| *id == g.signs.lexicon)
-        .map_or(LEXICON, |(_, t)| *t);
-    load_grammar(text, lexicon)
 }
 
 /// Parses the built-in region template `id` and checks it.

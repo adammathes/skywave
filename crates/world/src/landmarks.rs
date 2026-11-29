@@ -7,7 +7,7 @@
 //! parses the files and attaches them to the grammar ([`crate::Grammar::landmarks`]).
 //!
 //! It also lays out the landmark gallery ([`gallery`]): every kit's variants side by side
-//! on flat lots along a road, each with a lettered lot label, so a screenshot tool can put
+//! on flat lots along a road, each with a lit lot label, so a screenshot tool can put
 //! a variant's look in front of the owner beside its siblings.
 //!
 //! Kit frame: `x` across the lot (to the right seen from the road), `y` up from the lot,
@@ -27,7 +27,6 @@ use crate::math::{abs, floor, sin_cos, V2, V3};
 use crate::mesh::{boxf, face, lathe, quad, rect, Frame, Glow, Paint, Pattern, WorldMesh};
 use crate::palette::{shade, srgb, Palette, Rgb};
 use crate::setpieces::Slab;
-use crate::signs::letters::{self, Finish, LetterStyle, Strokes};
 
 /// The built-in kits, `assets/landmarks/<id>.ron`, as `(id, RON text)` in file-name order
 /// (the app parses them; a `place::PropKind::Landmark`'s `kit` indexes this list).
@@ -84,16 +83,11 @@ pub const MAX_TRIANGLES: usize = 8000;
 pub const SIDES: (u8, u8) = (3, 48);
 /// Parts below this height over the lot block a car ([`slabs`]), m.
 const SOLID_BELOW_M: f32 = 2.0;
-/// The most bulbs in a row, the most letters in a lettering.
+/// The most bulbs in a row.
 pub const MAX_BULBS: u16 = 400;
-pub const MAX_LETTERS: usize = 32;
 /// A row of bulbs chases in this many phases: bulb `i` is lit in phase `i % CHASE_PHASES`
 /// ([`chase`]).
 pub const CHASE_PHASES: usize = 3;
-/// Stacked letters stand this many cap heights apart, ink to ink.
-const STACK_GAP: f32 = 0.3;
-/// Channel letters stand this far off their face, m.
-const CHANNEL_DEPTH_M: f32 = 0.08;
 
 /// What a landmark is like (the owner's taste default: mostly grounded, a few pieces of
 /// roadside kitsch).
@@ -309,15 +303,7 @@ fn default_bulb_r() -> f32 {
     0.09
 }
 
-fn default_finish() -> Finish {
-    Finish::Painted
-}
-
-fn default_style() -> LetterStyle {
-    LetterStyle::Block
-}
-
-/// The face of the lot lettering is drawn on, seen from in front of it.
+/// A face of the lot, seen from in front of it.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 pub enum Face {
@@ -410,24 +396,6 @@ pub enum Part {
         #[cfg_attr(feature = "serde", serde(default = "default_bulb_r"))]
         r: f32,
         color: Color,
-    },
-    /// Lettering `size` m to the cap centered on `at`, on the plane through it facing
-    /// `face`: a line, or one letter under another when `stack`ed (a blade sign). Capitals,
-    /// digits and spaces only; the words are common nouns (THEATRE, CITY HALL), never a
-    /// name.
-    Letters {
-        at: [f32; 3],
-        text: String,
-        size: f32,
-        #[cfg_attr(feature = "serde", serde(default))]
-        face: Face,
-        #[cfg_attr(feature = "serde", serde(default))]
-        stack: bool,
-        #[cfg_attr(feature = "serde", serde(default = "default_finish"))]
-        finish: Finish,
-        #[cfg_attr(feature = "serde", serde(default = "default_style"))]
-        style: LetterStyle,
-        paint: String,
     },
     /// A service window, a drive-thru's: its sill's middle on the wall's outer face at
     /// `at`, facing out `face`. Someone inside leans out of it to serve a car that stops
@@ -643,7 +611,6 @@ impl Kit {
                     | Part::Strut { paint, .. }
                     | Part::Cylinder { paint, .. }
                     | Part::Lathe { paint, .. }
-                    | Part::Letters { paint, .. }
                     | Part::Panel { paint, .. } => Some(paint),
                     Part::Lamp { .. } | Part::Bulbs { .. } | Part::Window { .. } => None,
                 };
@@ -744,56 +711,10 @@ fn part_ok(part: &Part) -> bool {
                 && (0.02..=0.5).contains(r)
                 && len.length() > 0.01
         }
-        Part::Letters { at, text, size, .. } => {
-            finite(at)
-                && (0.1..=10.0).contains(size)
-                && (1..=MAX_LETTERS).contains(&text.len())
-                && text
-                    .bytes()
-                    .all(|c| c.is_ascii_uppercase() || c.is_ascii_digit() || c == b' ')
-                && text.bytes().any(|c| c != b' ')
-        }
     }
 }
 
-/// A lettering's strokes in its face's plane, m: `x` along the line, `y` up, centered on
-/// the origin.
-fn lettering(text: &str, size: f32, stack: bool, style: LetterStyle) -> Strokes {
-    if !stack {
-        let mut s = letters::layout(text.as_bytes(), style);
-        let w = s.ink_w();
-        s.place(size, -0.5 * w * size, -0.5 * size);
-        return s;
-    }
-    let pitch = size * (1.0 + STACK_GAP);
-    let top = 0.5 * (text.len() as f32 * pitch - STACK_GAP * size);
-    let mut out = Strokes {
-        bounds: [0.0, -top, 0.0, top],
-        ..Strokes::default()
-    };
-    for (i, c) in text.bytes().enumerate() {
-        let mut s = letters::layout(&[c], style);
-        if s.points.is_empty() {
-            continue;
-        }
-        let w = s.ink_w();
-        s.place(size, -0.5 * w * size, top - size - i as f32 * pitch);
-        let base = out.points.len() as u32;
-        out.starts.extend(s.starts.iter().map(|k| k + base));
-        out.points.extend_from_slice(&s.points);
-        out.width = s.width;
-        let b = &mut out.bounds;
-        *b = [
-            b[0].min(s.bounds[0]),
-            b[1].min(s.bounds[1]),
-            b[2].max(s.bounds[2]),
-            b[3].max(s.bounds[3]),
-        ];
-    }
-    out
-}
-
-/// The kit-frame axes of lettering on `face`: along the line, and out of the face.
+/// The kit-frame axes of `face`: along it, and out of it.
 fn face_axes(face: Face) -> (V3, V3) {
     match face {
         Face::Road => (V3::X, V3::Z),
@@ -880,26 +801,6 @@ fn part_bounds(part: &Part) -> ([f32; 3], [f32; 3]) {
             for p in [v3(*a), v3(*b)] {
                 grow(&mut lo, &mut hi, p - e);
                 grow(&mut lo, &mut hi, p + e);
-            }
-        }
-        Part::Letters {
-            at,
-            text,
-            size,
-            face,
-            stack,
-            style,
-            ..
-        } => {
-            let s = lettering(text, *size, *stack, *style);
-            let (x, n) = face_axes(*face);
-            let o = v3(*at);
-            let [x0, y0, x1, y1] = s.bounds;
-            let w = 0.5 * s.width;
-            for (u, v) in [(x0 - w, y0 - w), (x1 + w, y1 + w)] {
-                for d in [-0.1, 0.1] {
-                    grow(&mut lo, &mut hi, o + x * u + V3::Y * v + n * d);
-                }
             }
         }
     }
@@ -1026,29 +927,6 @@ pub fn build(m: &mut WorldMesh, kit: &Kit, v: usize, base: V3, facing: V2, pal: 
                     Paint::new(shade(rgb, 150), Pattern::Plain).glowing(shade(rgb, 56), Glow::Neon);
                 for i in 0..*n {
                     bulb(m, &f, bulb_at(*a, *b, *n, i), *r, dim);
-                }
-            }
-            Part::Letters {
-                at,
-                text,
-                size,
-                face,
-                stack,
-                finish,
-                style,
-                paint: p,
-            } => {
-                if let Some(p) = paint(p) {
-                    let s = lettering(text, *size, *stack, *style);
-                    let (x, n) = face_axes(*face);
-                    let w = |v: V3| f.v(v.x, v.y, v.z);
-                    let lf = Frame {
-                        o: f.p(at[0], at[1], at[2]),
-                        x: w(x),
-                        y: w(V3::Y),
-                        z: w(n),
-                    };
-                    letters::build(m, &lf, &s, *finish, 0.0, false, p, p, CHANNEL_DEPTH_M);
                 }
             }
             Part::Panel {
@@ -1197,9 +1075,7 @@ pub fn slabs(kit: &Kit, v: usize, pos: V2, y: f32, facing: V2, out: &mut Vec<Sla
     let at = |lx: f32, lz: f32| pos + x * lx + facing * lz;
     for part in &r.parts {
         let (lo, hi) = match part {
-            Part::Lamp { .. } | Part::Bulbs { .. } | Part::Letters { .. } | Part::Window { .. } => {
-                continue
-            }
+            Part::Lamp { .. } | Part::Bulbs { .. } | Part::Window { .. } => continue,
             Part::Strut { a, b, w, .. } => {
                 let low = if a[1] <= b[1] { a } else { b };
                 let h = 0.5 * w;
@@ -1237,9 +1113,9 @@ pub fn slabs(kit: &Kit, v: usize, pos: V2, y: f32, facing: V2, out: &mut Vec<Sla
     }
 }
 
-/// The gallery's lot label: a lit plate on a post lettered with `letter`, at `base`, the
-/// plate facing `facing`.
-pub fn lot_label(m: &mut WorldMesh, base: V3, facing: V2, letter: u8, pal: &Palette) {
+/// The gallery's lot label: a lit plate on a post at `base`, the plate facing `facing`
+/// (the contact sheet letters the variants).
+pub fn lot_label(m: &mut WorldMesh, base: V3, facing: V2, pal: &Palette) {
     let f = frame(base, facing);
     let post = Paint::new(pal.metal_dark, Pattern::Metal);
     boxf(
@@ -1262,12 +1138,6 @@ pub fn lot_label(m: &mut WorldMesh, base: V3, facing: V2, letter: u8, pal: &Pale
     let face_rgb: Rgb = [250, 246, 232];
     let plate = Paint::new(face_rgb, Pattern::Plain).glowing([110, 106, 96], Glow::Neon);
     rect(m, &f, -0.75, 1.2, 0.75, 2.7, 0.01, false, plate);
-    let mut s = letters::layout(&[letter], LetterStyle::Block);
-    let w = s.ink_w().max(1e-3);
-    let size = 1.1f32.min(1.2 / w);
-    s.place(size, -0.5 * w * size, 1.4);
-    let ink = Paint::new([24, 22, 30], Pattern::Plain);
-    letters::flat(m, &f, &s, 0.02, false, ink);
 }
 
 /// The gallery's road runs east along `z = row_z(k)` for kit `k`'s row...
@@ -1538,29 +1408,15 @@ mod tests {
     }
 
     #[test]
-    fn bulbs_chase_in_phases_and_letters_stand_on_their_face() {
+    fn bulbs_chase_in_phases() {
         let mut k = kit();
-        k.paints
-            .push(("ink".to_string(), spec(Color::Pal(Swatch::NeonRed))));
-        k.variants[1].parts = vec![
-            Part::Bulbs {
-                a: [-4.0, 3.0, -1.0],
-                b: [4.0, 3.0, -1.0],
-                n: 10,
-                r: 0.1,
-                color: Color::Srgb(0xFFE7A0),
-            },
-            Part::Letters {
-                at: [0.5, 6.0, -3.0],
-                text: "BIJOU".to_string(),
-                size: 0.8,
-                face: Face::Right,
-                stack: true,
-                finish: Finish::Neon,
-                style: LetterStyle::Block,
-                paint: "ink".to_string(),
-            },
-        ];
+        k.variants[1].parts = vec![Part::Bulbs {
+            a: [-4.0, 3.0, -1.0],
+            b: [4.0, 3.0, -1.0],
+            n: 10,
+            r: 0.1,
+            color: Color::Srgb(0xFFE7A0),
+        }];
         assert_eq!(k.validate(), Ok(()));
         assert!(!chases(&k, 0) && chases(&k, 1));
         let pal = Palette::socal_1985();
@@ -1575,10 +1431,6 @@ mod tests {
             })
             .collect();
         assert_eq!(tris, vec![48, 36, 36]);
-        // Five stacked letters: taller than wide, flat on the +x face.
-        let (lo, hi) = part_bounds(&k.variants[1].parts[1]);
-        assert!(hi[1] - lo[1] > 5.0 * 0.8 && hi[1] - lo[1] < 5.0 * 0.8 * 1.4);
-        assert!(hi[2] - lo[2] < 1.2 && (hi[0] - lo[0] - 0.2).abs() < 1e-4);
         // A turned, faceted four-sided lathe is a square pyramid.
         let mut m = WorldMesh::default();
         let pyramid = Part::Lathe {
@@ -1599,15 +1451,12 @@ mod tests {
             .iter()
             .any(|v| (v.pos[0] - corner).abs() < 1e-4 && (v.pos[2] + 5.0 - corner).abs() < 1e-4));
         let mut bad = kit();
-        bad.variants[0].parts.push(Part::Letters {
-            at: [0.0, 2.0, -1.0],
-            text: "Lower".to_string(),
-            size: 1.0,
-            face: Face::Road,
-            stack: false,
-            finish: Finish::Painted,
-            style: LetterStyle::Block,
-            paint: "post".to_string(),
+        bad.variants[0].parts.push(Part::Bulbs {
+            a: [0.0, 2.0, -1.0],
+            b: [1.0, 2.0, -1.0],
+            n: 1,
+            r: 0.1,
+            color: Color::Srgb(0xFFE7A0),
         });
         assert!(matches!(bad.validate(), Err(KitError::BadPart { .. })));
     }

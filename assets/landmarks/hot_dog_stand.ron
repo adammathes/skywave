@@ -1,7 +1,7 @@
 // A drive-in hot dog stand at the city's edge, its hero landmark: two giant franks standing on the
 // roof (he in a vest, bow tie and boater, waving; she in a full skirt with a bow, arms out), their
 // eyes lit red at night; two carhop canopies down the lot with a menu board and a speaker post at
-// every stall; HOT DOGS in neon on the band and on a blade sign by the road. Roadside kitsch of
+// every stall; a blade sign by the road. Roadside kitsch of
 // the late 1940s, still open. Kit format: crates/world/src/landmarks.rs and
 // docs/adr/0007-landmark-kits.md. Kit frame, m: x across the lot (to the right seen from the road),
 // y up, z toward the road; the lot spans x -20..20 and z -46..0.
@@ -20,7 +20,6 @@ Kit(
         ("glass", (color: Pal(Glass), surface: Glass, glow: Some((Pal(WindowWarm), Window)))),
         ("red", (color: Srgb(0xC42A28), surface: Paint)),
         ("yellow", (color: Srgb(0xF2C230), surface: Paint)),
-        ("neonred", (color: Srgb(0xFF6A50), glow: Some((Srgb(0xFF2A18), Neon)))),
         ("neonyellow", (color: Srgb(0xFFE890), glow: Some((Srgb(0xFFD040), Neon)))),
         ("signface", (color: Srgb(0xF4ECDA), surface: Paint)),
         ("pole", (color: Pal(MetalDark), surface: Metal)),
@@ -44,7 +43,7 @@ Kit(
             name: "Franks on the roof",
             about: "Two franks on the roof, carhop canopies either side of the aisle, a blade sign by the road.",
             parts: [
-                // The stand: a cream box with a red band round its top and a yellow pinstripe under it, a glass front of walk-up windows between mullions, HOT DOGS in red neon on the band.
+                // The stand: a cream box with a red band round its top and a yellow pinstripe under it, a glass front of walk-up windows between mullions.
                 Box(lo: (-7.00, 0.00, -43.00), hi: (7.00, 3.80, -31.00), paint: "wall"),
                 Box(lo: (-7.30, 2.90, -43.30), hi: (7.30, 4.20, -30.70), paint: "red"),
                 Box(lo: (-7.32, 2.72, -43.32), hi: (7.32, 2.84, -30.68), paint: "yellow"),
@@ -53,7 +52,6 @@ Kit(
                 Strut(a: (-3.20, 0.50, -30.90), b: (-3.20, 2.60, -30.90), w: 0.14, paint: "trim"),
                 Strut(a: (0.00, 0.50, -30.90), b: (0.00, 2.60, -30.90), w: 0.14, paint: "trim"),
                 Strut(a: (3.20, 0.50, -30.90), b: (3.20, 2.60, -30.90), w: 0.14, paint: "trim"),
-                Letters(at: (0.00, 3.55, -30.68), text: "HOT DOGS", size: 0.62, face: Road, finish: Neon, paint: "neonred"),
                 // A counter ledge under the walk-up windows.
                 Box(lo: (-6.40, 1.00, -30.85), hi: (6.40, 1.08, -30.45), paint: "trim"),
                 // Lamps on the roof front light the figures from below.
@@ -233,16 +231,12 @@ Kit(
                 Box(lo: (13.70, 0.06, -10.56), hi: (18.50, 0.08, -10.44), paint: "stripe"),
                 Box(lo: (6.50, 0.06, -7.56), hi: (11.30, 0.08, -7.44), paint: "stripe"),
                 Box(lo: (13.70, 0.06, -7.56), hi: (18.50, 0.08, -7.44), paint: "stripe"),
-                // The blade sign by the road, square to it so both ways see it: HOT DOGS stacked in red neon on a cream face, DRIVE IN under it, chasing bulbs down both edges, a lamp on top.
+                // The blade sign by the road, square to it so both ways see it: a cream face, chasing bulbs down both edges, a lamp on top.
                 Strut(a: (-17.50, 0.00, -3.00), b: (-17.50, 11.20, -3.00), w: 0.32, paint: "pole"),
                 Box(lo: (-17.80, 5.00, -5.40), hi: (-17.20, 11.00, -0.60), paint: "signface"),
                 Box(lo: (-17.84, 4.90, -5.50), hi: (-17.16, 5.00, -0.50), paint: "red"),
                 Box(lo: (-17.84, 11.00, -5.50), hi: (-17.16, 11.10, -0.50), paint: "red"),
-                Letters(at: (-17.82, 8.00, -3.00), text: "HOT DOGS", size: 0.95, face: Left, finish: Neon, paint: "neonred"),
-                Letters(at: (-17.18, 8.00, -3.00), text: "HOT DOGS", size: 0.95, face: Right, finish: Neon, paint: "neonred"),
                 Box(lo: (-17.80, 2.60, -5.00), hi: (-17.20, 4.40, -1.00), paint: "red"),
-                Letters(at: (-17.82, 3.50, -3.00), text: "DRIVE IN", size: 0.5, face: Left, finish: Neon, paint: "neonyellow"),
-                Letters(at: (-17.18, 3.50, -3.00), text: "DRIVE IN", size: 0.5, face: Right, finish: Neon, paint: "neonyellow"),
                 Bulbs(a: (-17.86, 5.20, -5.45), b: (-17.86, 10.80, -5.45), n: 14, color: Srgb(0xFFE7A0)),
                 Bulbs(a: (-17.86, 5.20, -0.55), b: (-17.86, 10.80, -0.55), n: 14, color: Srgb(0xFFE7A0)),
                 Bulbs(a: (-17.14, 5.20, -5.45), b: (-17.14, 10.80, -5.45), n: 14, color: Srgb(0xFFE7A0)),
